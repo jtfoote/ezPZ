@@ -38,6 +38,10 @@ public:
 
     BodeNyquistCanvas* canvas;
     bool updating_ui = false;
+    double num_scale_s_ = 1.0; // scalar inside Num(s), e.g. 10 in "10" or "10s + 20"
+    double loop_k_s_    = 1.0; // separate multiplier in Gain K box (default 1)
+    double num_scale_z_ = 1.0;
+    double loop_k_z_    = 1.0;
 
     explicit FrequencyResponseTab(SharedSystemModel* m, QWidget* parent = nullptr)
         : QWidget(parent), model(m)
@@ -349,9 +353,14 @@ public:
 
         auto applyGainEdit = [this]() {
             if (updating_ui) return;
-            double g = parseNumericInput(gain_edit->text().toStdString(), 1.0);
-            if (domain_combo->currentIndex() != 2) model->plant_gain = g;
-            else model->filter_gain = g;
+            double k = parseNumericInput(gain_edit->text().toStdString(), 1.0);
+            if (domain_combo->currentIndex() != 2) {
+                loop_k_s_ = k;
+                model->plant_gain = loop_k_s_ * num_scale_s_;
+            } else {
+                loop_k_z_ = k;
+                model->filter_gain = loop_k_z_ * num_scale_z_;
+            }
             evaluateCurrent(true);
         };
         connect(gain_edit, &QLineEdit::editingFinished, this, applyGainEdit);
@@ -374,6 +383,7 @@ public:
 
         poles_card->onValuesChanged = [this]() {
             if (updating_ui) return;
+            updating_ui = true;
             if (domain_combo->currentIndex() != 2) {
                 model->poles = poles_card->getValues();
                 den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
@@ -381,18 +391,21 @@ public:
                 model->z_poles = poles_card->getValues();
                 den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_poles, "z")));
             }
+            updating_ui = false;
             evaluateCurrent(true);
         };
 
         zeros_card->onValuesChanged = [this]() {
             if (updating_ui) return;
+            updating_ui = true;
             if (domain_combo->currentIndex() != 2) {
                 model->zeros = zeros_card->getValues();
-                num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s")));
+                num_edit->setText(QString::fromStdString(formatScaledNum(model->zeros, num_scale_s_, "s")));
             } else {
                 model->z_zeros = zeros_card->getValues();
-                num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_zeros, "z")));
+                num_edit->setText(QString::fromStdString(formatScaledNum(model->z_zeros, num_scale_z_, "z")));
             }
+            updating_ui = false;
             evaluateCurrent(true);
         };
 
@@ -417,9 +430,11 @@ public:
         connect(design_target_edit, &QLineEdit::returnPressed, this, &FrequencyResponseTab::runBodeGainDesigner);
         connect(apply_k_btn, &QPushButton::clicked, this, [this]() {
             if (!last_k_design.ok || domain_combo->currentIndex() == 2) return;
+            double eff_scale = (std::abs(num_scale_s_) > 1e-14) ? num_scale_s_ : 1.0;
+            loop_k_s_ = last_k_design.solved_k / eff_scale;
             model->plant_gain = last_k_design.solved_k;
             updating_ui = true;
-            gain_edit->setText(QString::number(model->plant_gain, 'g', 6));
+            gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_s_)));
             cursor_w_edit->setText(QString::number(last_k_design.design_w, 'g', 5));
             updating_ui = false;
             evaluateCurrent(true);
@@ -521,6 +536,11 @@ public:
         }
     }
 
+    static std::string formatScaledNum(const std::vector<Complex>& roots, double k_scalar, const std::string& var) {
+        if (std::abs(k_scalar) < 1e-14) return "0";
+        return formatPolynomialFromRoots(roots, var, k_scalar);
+    }
+
     void applyPolyNumDen() {
         try {
             auto pn = parsePolynomialInput(num_edit->text().toStdString());
@@ -530,51 +550,48 @@ public:
             if (std::abs(pn.leading_gain) <= 1e-14)
                 throw std::runtime_error("Zero numerator: Num cannot be 0.");
 
-            // If Num/Den are monic (ratio == 1), preserve any Gain K typed in gain_edit;
-            // if Num/Den contain an explicit leading factor (e.g. 20000 or -s+4), absorb ratio into K.
-            double ratio = pn.leading_gain / pd.leading_gain;
+            double poly_ratio = pn.leading_gain / pd.leading_gain;
+            double k_box = parseNumericInput(gain_edit->text().toStdString(), 1.0);
 
             if (domain_combo->currentIndex() != 2) {
                 model->zeros = pn.roots;
                 model->poles = pd.roots;
-                if (std::abs(ratio - 1.0) > 1e-9 && std::abs(ratio) > 1e-12) {
-                    model->plant_gain = ratio;
-                } else {
-                    model->plant_gain = parseNumericInput(gain_edit->text().toStdString(), model->plant_gain);
-                }
+                num_scale_s_ = poly_ratio;
+                loop_k_s_    = k_box;
+                model->plant_gain = loop_k_s_ * num_scale_s_;
+
                 updating_ui = true;
                 poles_card->setValues(model->poles);
                 zeros_card->setValues(model->zeros);
-                num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s")));
+                num_edit->setText(QString::fromStdString(formatScaledNum(model->zeros, num_scale_s_, "s")));
                 den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
-                gain_edit->setText(QString::number(model->plant_gain, 'g', 5));
+                gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_s_)));
                 updating_ui = false;
 
                 if (comp_card) comp_card->syncToModelS(model);
                 if (fb_bar) fb_bar->syncToModelS(model);
 
-                poly_status_lbl->setText(QString("✔ Solved %1 s-Poles & %2 s-Zeros (K = %3)")
+                poly_status_lbl->setText(QString("✔ Solved %1 s-Poles & %2 s-Zeros (Total Gain = %3)")
                                          .arg(model->poles.size()).arg(model->zeros.size())
                                          .arg(QString::fromStdString(PRECISION.fmt(model->plant_gain))));
             } else {
                 model->z_zeros = pn.roots;
                 model->z_poles = pd.roots;
-                if (std::abs(ratio - 1.0) > 1e-9 && std::abs(ratio) > 1e-12) {
-                    model->filter_gain = ratio;
-                } else {
-                    model->filter_gain = parseNumericInput(gain_edit->text().toStdString(), model->filter_gain);
-                }
+                num_scale_z_ = poly_ratio;
+                loop_k_z_    = k_box;
+                model->filter_gain = loop_k_z_ * num_scale_z_;
+
                 updating_ui = true;
                 poles_card->setValues(model->z_poles);
                 zeros_card->setValues(model->z_zeros);
-                num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_zeros, "z")));
+                num_edit->setText(QString::fromStdString(formatScaledNum(model->z_zeros, num_scale_z_, "z")));
                 den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_poles, "z")));
-                gain_edit->setText(QString::number(model->filter_gain, 'g', 5));
+                gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_z_)));
                 updating_ui = false;
 
                 if (fb_bar) fb_bar->syncToModelZ(model);
 
-                poly_status_lbl->setText(QString("✔ Solved %1 z-Poles & %2 z-Zeros (Kd = %3)")
+                poly_status_lbl->setText(QString("✔ Solved %1 z-Poles & %2 z-Zeros (Total Kd = %3)")
                                          .arg(model->z_poles.size()).arg(model->z_zeros.size())
                                          .arg(QString::fromStdString(PRECISION.fmt(model->filter_gain))));
             }
@@ -593,15 +610,19 @@ public:
         if (bode_tools_card) bode_tools_card->setVisible(!is_z);
 
         if (!is_z) {
+            if (std::abs(loop_k_s_ * num_scale_s_ - model->plant_gain) > 1e-9) {
+                num_scale_s_ = model->plant_gain;
+                loop_k_s_    = 1.0;
+            }
+            poles_card->setValues(model->poles);
+            zeros_card->setValues(model->zeros);
+            num_edit->setText(QString::fromStdString(formatScaledNum(model->zeros, num_scale_s_, "s")));
+            den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
+            gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_s_)));
             poly_title_lbl->setText("1. Plant Transfer Function  G(s) = K · Num(s) / Den(s)");
             num_lbl->setText("Num(s):");
             den_lbl->setText("Den(s):");
             gain_lbl->setText("Gain K:");
-            poles_card->setValues(model->poles);
-            zeros_card->setValues(model->zeros);
-            num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s")));
-            den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
-            gain_edit->setText(QString::number(model->plant_gain, 'g', 5));
 
             if (comp_card) {
                 comp_card->setVisible(true);
@@ -617,11 +638,15 @@ public:
             num_lbl->setText("Num(z):");
             den_lbl->setText("Den(z):");
             gain_lbl->setText("Gain Kd:");
+            if (std::abs(loop_k_z_ * num_scale_z_ - model->filter_gain) > 1e-9) {
+                num_scale_z_ = model->filter_gain;
+                loop_k_z_    = 1.0;
+            }
             poles_card->setValues(model->z_poles);
             zeros_card->setValues(model->z_zeros);
-            num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_zeros, "z")));
+            num_edit->setText(QString::fromStdString(formatScaledNum(model->z_zeros, num_scale_z_, "z")));
             den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_poles, "z")));
-            gain_edit->setText(QString::number(model->filter_gain, 'g', 5));
+            gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_z_)));
 
             if (comp_card) comp_card->setVisible(false);
             fb_bar->domain_var = "z";
