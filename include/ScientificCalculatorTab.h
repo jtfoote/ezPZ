@@ -1,7 +1,61 @@
 #pragma once
 #include "DiscreteTimeResponseTab.h"
 
+// =============================================================================
+// Nise Ch. 10 & Ch. 11 Frequency-Response <-> 2nd-Order Transient Helpers
+// =============================================================================
+inline double nisePmFromZeta(double zeta) {
+    if (zeta <= 0.0) return 0.0;
+    double z2 = zeta * zeta;
+    double denom = std::sqrt(std::max(1e-15, -2.0 * z2 + std::sqrt(1.0 + 4.0 * z2 * z2)));
+    return std::atan2(2.0 * zeta, denom) * (180.0 / PI);
+}
 
+inline double niseZetaFromPm(double pm_deg) {
+    // Exact closed-form inverse of Nise Eq. (10.73) for 0 < PM < 90 deg
+    if (pm_deg <= 0.0) return 0.0;
+    if (pm_deg >= 89.999) return 50.0;
+    double rad = pm_deg * (PI / 180.0);
+    return 0.5 * std::sin(rad) / std::sqrt(std::max(1e-12, std::cos(rad)));
+}
+
+inline double niseBwFactorFromZeta(double zeta) {
+    double z = std::max(0.0, zeta);
+    double z2 = z * z;
+    double inner = (1.0 - 2.0 * z2) + std::sqrt(std::max(0.0, 4.0 * z2 * z2 - 4.0 * z2 + 2.0));
+    return std::sqrt(std::max(1e-12, inner));
+}
+
+inline double niseBwFromZetaWn(double zeta, double wn) {
+    return std::max(0.0, wn) * niseBwFactorFromZeta(zeta);
+}
+
+inline double niseWnFromBwZeta(double w_bw, double zeta) {
+    return std::max(0.0, w_bw) / std::max(1e-12, niseBwFactorFromZeta(zeta));
+}
+
+inline double niseTsFromBwZeta(double w_bw, double zeta) {
+    if (w_bw <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
+    return 4.0 / (zeta * niseWnFromBwZeta(w_bw, zeta));
+}
+
+inline double niseTpFromBwZeta(double w_bw, double zeta) {
+    if (w_bw <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
+    double wn = niseWnFromBwZeta(w_bw, std::max(0.0, zeta));
+    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
+}
+
+inline double nisePmFromOs(double os_pct) {
+    return nisePmFromZeta(niseZetaFromOs(os_pct));
+}
+
+inline double niseOsFromPm(double pm_deg) {
+    return niseOsFromZeta(niseZetaFromPm(pm_deg));
+}
+
+inline double niseKFromGmShift(double k_cur, double gm_cur_db, double gm_req_db) {
+    return k_cur * std::pow(10.0, (gm_cur_db - gm_req_db) / 20.0);
+}
 // =============================================================================
 // Engine 4 & Tab 5: Desmos-Style Scientific Calculator (With LaTeX Formula Sidebar)
 // =============================================================================
@@ -73,7 +127,27 @@ static const std::vector<FormulaFunctionSpec> FORMULA_SHEET_FUNCS = {
      "z = e^{s T_s} = e^{\\sigma T_s} e^{j\\omega T_s}", "Maps continuous s-pole to exact z-plane location.", "Nise Ch. 13"},
     {"discrete", "solve_tustin_z", "solve_tustin_z(-2 + 2i, 0.05)", "(s_val, Ts)", "Bilinear (Tustin) s → z Mapping",
      "z = \\frac{1 + s T_s / 2}{1 - s T_s / 2}", "Maps s-plane point to z-plane via Bilinear (Tustin) transform.", "Nise Ch. 13"},
-     {"rl_approx", "parallel", "parallel(10, 20, 30 - 40i)", "(Z1, Z2, ...)", "Parallel Equivalent Impedance / Resistance",
+    {"bode", "pm_to_zeta", "pm_to_zeta(50.0)", "(PM_deg)", "Solve ζ from Phase Margin PM",
+     "\\zeta = \\frac{\\sin(\\mathrm{PM})}{2\\sqrt{\\cos(\\mathrm{PM})}}", "Exact inverse of Nise Eq. (10.73) for 0° < PM < 90°.", "Nise Eq. (10.73)"},
+    {"bode", "zeta_to_pm", "zeta_to_pm(0.5169)", "(zeta)", "Solve Phase Margin PM from ζ",
+     "\\mathrm{PM} = \\tan^{-1}\\left(\\frac{2\\zeta}{\\sqrt{-2\\zeta^2 + \\sqrt{1 + 4\\zeta^4}}}\\right)", "Exact 2nd-order Phase Margin (deg) from damping ratio ζ.", "Nise Eq. (10.73)"},
+    {"bode", "pm_to_os", "pm_to_os(50.0)", "(PM_deg)", "Estimate %OS from Phase Margin PM",
+     "\\mathrm{PM} \\Rightarrow \\zeta \\Rightarrow \\%OS = 100 e^{-\\pi\\zeta/\\sqrt{1-\\zeta^2}}", "Converts Bode Phase Margin (deg) directly to 2nd-order %OS.", "Nise Sec. 10.7"},
+    {"bode", "os_to_pm", "os_to_pm(15.0)", "(OS_pct)", "Required Phase Margin PM for %OS",
+     "\\%OS \\Rightarrow \\zeta \\Rightarrow \\mathrm{PM}_{\\mathrm{req}}", "Converts target %OS directly to required Bode Phase Margin (deg).", "Nise Sec. 11.2"},
+    {"bode", "bw_to_wn", "bw_to_wn(12.0, 0.45)", "(w_bw, zeta)", "Solve ωn from Closed-Loop ω_BW & ζ",
+     "\\omega_n = \\frac{\\omega_{\\mathrm{BW}}}{\\sqrt{(1 - 2\\zeta^2) + \\sqrt{4\\zeta^4 - 4\\zeta^2 + 2}}}", "Finds natural frequency ωn from -3 dB bandwidth ω_BW and ζ.", "Nise Eq. (10.80)"},
+    {"bode", "wn_to_bw", "wn_to_bw(0.45, 10.0)", "(zeta, wn)", "Solve Closed-Loop ω_BW from ζ & ωn",
+     "\\omega_{\\mathrm{BW}} = \\omega_n \\sqrt{(1 - 2\\zeta^2) + \\sqrt{4\\zeta^4 - 4\\zeta^2 + 2}}", "Computes -3 dB closed-loop bandwidth ω_BW from ζ and ωn.", "Nise Eq. (10.80)"},
+    {"bode", "solve_Ts_from_bw", "solve_Ts_from_bw(12.0, 0.45)", "(w_bw, zeta)", "Estimate Settling Time Ts from ω_BW & ζ",
+     "T_s = \\frac{4}{\\zeta \\omega_{\\mathrm{BW}}} \\sqrt{(1 - 2\\zeta^2) + \\sqrt{4\\zeta^4 - 4\\zeta^2 + 2}}", "Estimates 2% settling time Ts directly from Bode ω_BW and ζ.", "Nise Eq. (10.81)"},
+    {"bode", "solve_Tp_from_bw", "solve_Tp_from_bw(12.0, 0.45)", "(w_bw, zeta)", "Estimate Peak Time Tp from ω_BW & ζ",
+     "T_p = \\frac{\\pi}{\\omega_{\\mathrm{BW}}\\sqrt{1 - \\zeta^2}} \\sqrt{(1 - 2\\zeta^2) + \\sqrt{4\\zeta^4 - 4\\zeta^2 + 2}}", "Estimates peak time Tp directly from Bode ω_BW and ζ.", "Nise Eq. (10.82)"},
+    {"bode", "solve_k_for_gm", "solve_k_for_gm(10, 58.3, 10)", "(K_cur, GM_cur_dB, GM_req_dB)", "Scale Gain K for Target Gain Margin",
+     "K_{\\mathrm{new}} = K_{\\mathrm{cur}} \\cdot 10^{(\\mathrm{GM}_{\\mathrm{cur}} - \\mathrm{GM}_{\\mathrm{req}})/20}", "Computes new loop gain K from current Bode GM (dB) and target GM (dB).", "Nise Sec. 11.2"},
+    {"bode", "db_to_mag", "db_to_mag(-10.0)", "(val_dB)", "Convert Decibels (dB) to Linear Magnitude",
+     "M = 10^{\\mathrm{dB}/20}", "Converts magnitude in dB back to linear ratio.", "Bode Algebra"},
+    {"rl_approx", "parallel", "parallel(10, 20, 30 - 40i)", "(Z1, Z2, ...)", "Parallel Equivalent Impedance / Resistance",
      "Z_{\\mathrm{eq}} = \\left(\\sum_{k=1}^{N} \\frac{1}{Z_k}\\right)^{-1}", "Computes the equivalent parallel resistance or complex impedance of any number of arguments.", "Circuit & Impedance Analysis"}
 };
 
@@ -830,6 +904,17 @@ private:
             double ts_v = (a.size() >= 2) ? a[1].real() : 0.05;
             return (1.0 + a[0] * (0.5 * ts_v)) / (1.0 - a[0] * (0.5 * ts_v));
         }
+        if (fn == "pm_to_zeta" || fn == "solve_zeta_from_pm") return Complex(niseZetaFromPm(x), 0.0);
+        if (fn == "zeta_to_pm" || fn == "solve_pm_from_zeta") return Complex(nisePmFromZeta(x), 0.0);
+        if (fn == "pm_to_os"   || fn == "solve_os_from_pm")   return Complex(niseOsFromPm(x), 0.0);
+        if (fn == "os_to_pm"   || fn == "solve_pm_from_os")   return Complex(nisePmFromOs(x), 0.0);
+        if ((fn == "bw_to_wn" || fn == "solve_wn_from_bw") && a.size() >= 2) return Complex(niseWnFromBwZeta(x, a[1].real()), 0.0);
+        if ((fn == "wn_to_bw" || fn == "solve_bw_from_wn") && a.size() >= 2) return Complex(niseBwFromZetaWn(x, a[1].real()), 0.0);
+        if (fn == "solve_Ts_from_bw" && a.size() >= 2) return Complex(niseTsFromBwZeta(x, a[1].real()), 0.0);
+        if (fn == "solve_Tp_from_bw" && a.size() >= 2) return Complex(niseTpFromBwZeta(x, a[1].real()), 0.0);
+        if (fn == "solve_k_for_gm" && a.size() >= 3) return Complex(niseKFromGmShift(x, a[1].real(), a[2].real()), 0.0);
+        if (fn == "db_to_mag" || fn == "mag_from_db") return Complex(std::pow(10.0, x / 20.0), 0.0);
+
         if (fn == "G" && model) return evaluateTransferFunction(model->poles, model->zeros, a[0], model->plant_gain).complex_val;
         if (fn == "K_rl" && model) return Complex(evaluateTransferFunction(model->poles, model->zeros, a[0], 1.0).rl_gain_k, 0.0);
         if (fn == "H_z" && model) return evaluateTransferFunction(model->z_poles, model->z_zeros, a[0], model->filter_gain).complex_val;
@@ -1078,7 +1163,7 @@ public:
         auto* cat_row1 = new QHBoxLayout();
         auto* cat_row2 = new QHBoxLayout();
         const std::vector<std::tuple<std::string, QString, QHBoxLayout*>> cats = {
-            {"all", "All", cat_row1}, {"zeta", "Solve ζ", cat_row1}, {"wn_wd", "Solve ωn/ωd", cat_row1}, {"transient", "2nd-Order Specs", cat_row1},
+            {"all", "All", cat_row1}, {"zeta", "Solve ζ", cat_row1}, {"wn_wd", "Solve ωn/ωd", cat_row1}, {"transient", "2nd-Order Specs", cat_row1}, {"bode", "Bode / Freq", cat_row1},
             {"first_order", "1st-Order", cat_row2}, {"rl_approx", "Root Locus / 5×", cat_row2}, {"pid_ess", "PID & e_ss", cat_row2}, {"discrete", "z-Domain", cat_row2}
         };
         for (const auto& [ck, cl, bar] : cats) {

@@ -21,7 +21,21 @@ public:
 
     QFrame* margin_banner;
     QLabel *banner_title, *banner_right, *banner_sub;
-    QLabel *m_card1, *m_card2, *m_card3, *m_card4;
+    QLabel *m_card1, *m_card2, *m_card3, *m_card4, *m_card5, *m_card6;
+    QLabel *m_card5_title = nullptr, *m_card6_title = nullptr;
+
+    // Card 4: Bode Gain K Designer & Paper-Plot 2nd-Order Estimator
+    QFrame* bode_tools_card = nullptr;
+    QComboBox* design_mode_combo = nullptr;
+    QLineEdit* design_target_edit = nullptr;
+    QPushButton* apply_k_btn = nullptr;
+    QLabel* design_status_lbl = nullptr;
+    MathFormulaWidget* design_math_w = nullptr;
+    BodeGainDesignResult last_k_design;
+
+    QLineEdit *plot_pm_edit = nullptr, *plot_bw_edit = nullptr;
+    QLabel* plot_est_lbl = nullptr;
+
     BodeNyquistCanvas* canvas;
     bool updating_ui = false;
 
@@ -70,7 +84,7 @@ public:
         gain_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
         gain_edit = makeDarkEntry("1.0", 55);
 
-        poly_status_lbl = new QLabel("Enter polynomials (e.g. s^2+2s+2) and press Enter / Solve");
+        poly_status_lbl = new QLabel("Enter polynomials (e.g. s^2+2s+2 or (s+1)(s+3)) and press Enter / Solve");
         poly_status_lbl->setWordWrap(true);
         poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
 
@@ -81,10 +95,6 @@ public:
         pgrid->setColumnStretch(1, 1);
         pgrid->setColumnStretch(3, 1);
         poly_l->addLayout(pgrid);
-
-        poly_status_lbl = new QLabel("Enter polynomials (e.g. s^2+2s+2 or (s+1)(s+3)) and press Enter / Solve");
-        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
-        poly_l->addWidget(poly_status_lbl);
 
         // Editable Poles (×) & Zeros (○) Tables Row
         auto* pz_row = new QHBoxLayout();
@@ -150,12 +160,12 @@ public:
         sl->addLayout(w_grid);
         left_v->addWidget(sys_card);
 
-        // 3. Stability Margins, Bandwidth & Cursor Telemetry Card
+        // 3. Stability Margins, Bandwidth, 2nd-Order Transient Bridge & Error Constants Card
         auto* tel_card = makeCard();
         auto* tl = new QVBoxLayout(tel_card);
         tl->setContentsMargins(10, 6, 10, 6);
         tl->setSpacing(4);
-        auto* t2 = new QLabel("3. Bode Stability Margins, Bandwidth & Cursor Telemetry");
+        auto* t2 = new QLabel("3. Bode Margins, Bandwidth, 2nd-Order Est. & Error Constants");
         t2->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
         tl->addWidget(t2);
 
@@ -177,13 +187,14 @@ public:
         tl->addWidget(margin_banner);
 
         auto* mgrid = new QGridLayout();
-        auto makeM = [&](int r, int c, const QString& title, QLabel*& out) {
+        auto makeM = [&](int r, int c, const QString& title, QLabel*& out, QLabel** title_out = nullptr) {
             auto* b = makeCard();
             b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
             auto* vl = new QVBoxLayout(b);
             vl->setContentsMargins(6, 3, 6, 3);
             auto* l = new QLabel(title);
             l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+            if (title_out) *title_out = l;
             out = new QLabel("—");
             l->setWordWrap(true); out->setWordWrap(true);
             out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
@@ -195,8 +206,93 @@ public:
         makeM(0, 1, "GAIN MARGIN (GM) & ω_pc", m_card2);
         makeM(1, 0, "CLOSED-LOOP Mr & -3dB BW", m_card3);
         makeM(1, 1, "CURSOR INSPECTION @ ω", m_card4);
+        makeM(2, 0, "2ND-ORDER TRANSIENT EST. (BODE)", m_card5, &m_card5_title);
+        makeM(2, 1, "SYSTEM TYPE, Kp/Kv/Ka & e_ss", m_card6, &m_card6_title);
         tl->addLayout(mgrid);
         left_v->addWidget(tel_card);
+
+        // 4. Bode Gain K Synthesizer & Paper-Plot 2nd-Order Estimator Card
+        bode_tools_card = makeCard();
+        auto* dtl = new QVBoxLayout(bode_tools_card);
+        dtl->setContentsMargins(10, 6, 10, 6);
+        dtl->setSpacing(5);
+
+        auto* t3 = new QLabel("4. Bode Gain K Designer & Plot-Only 2nd-Order Bridge");
+        t3->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
+        dtl->addWidget(t3);
+
+        design_mode_combo = new QComboBox();
+        design_mode_combo->addItems({
+            "Design Gain K for Target Gain Margin GM (dB)",
+            "Design Gain K for Target Phase Margin PM (°)",
+            "Design Gain K for Target Overshoot %OS (%)  [2nd-Order Approx]"
+        });
+        design_mode_combo->setMinimumWidth(140);
+        design_mode_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        design_mode_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 3px; font-weight: bold; font-size: 10px;")
+                                         .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        dtl->addWidget(design_mode_combo);
+
+        auto* d_row = new QHBoxLayout();
+        d_row->setSpacing(5);
+        auto* d_lbl = new QLabel("Target:");
+        d_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        design_target_edit = makeDarkEntry("10.0", 58);
+        auto* solve_k_btn = makeActionBtn("Solve K", Theme::ACCENT_ZERO);
+        apply_k_btn = makeActionBtn("Apply K ➔", "#0b0e14", Theme::ACCENT_PID);
+        apply_k_btn->setEnabled(false);
+        d_row->addWidget(d_lbl);
+        d_row->addWidget(design_target_edit, 1);
+        d_row->addWidget(solve_k_btn);
+        d_row->addWidget(apply_k_btn);
+        dtl->addLayout(d_row);
+
+        design_status_lbl = new QLabel("Select a frequency-response target and click Solve K.");
+        design_status_lbl->setWordWrap(true);
+        design_status_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
+        dtl->addWidget(design_status_lbl);
+
+        design_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 9);
+        design_math_w->setVisible(false);
+        dtl->addWidget(design_math_w);
+
+        // Separator + Paper-Plot 2nd-Order Estimator (for printed Bode plots without G(s), e.g., P10.25)
+        auto* sep = new QFrame();
+        sep->setFrameShape(QFrame::HLine);
+        sep->setStyleSheet(QString("color: %1; background-color: %1; max-height: 1px; border:none;").arg(Theme::BORDER_PANEL));
+        dtl->addWidget(sep);
+
+        auto* p_hdr = new QHBoxLayout();
+        auto* p_title = new QLabel("From Bode Plot Values (PM & ω_BW ➔ ζ, %OS, Ts, Tp):");
+        p_title->setWordWrap(true);
+        p_title->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_LOCUS));
+        auto* copy_live_btn = makeActionBtn("Use Live PM/BW", Theme::TEXT_SECONDARY, Theme::BG_INPUT);
+        copy_live_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        p_hdr->addWidget(p_title, 1);
+        p_hdr->addWidget(copy_live_btn);
+        dtl->addLayout(p_hdr);
+
+        auto* p_row = new QHBoxLayout();
+        p_row->setSpacing(5);
+        auto* pm_l = new QLabel("PM (°):");
+        pm_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
+        plot_pm_edit = makeDarkEntry("50.0", 52);
+        auto* bw_l = new QLabel("ω_BW (r/s):");
+        bw_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
+        plot_bw_edit = makeDarkEntry("4.0", 52);
+        p_row->addWidget(pm_l);
+        p_row->addWidget(plot_pm_edit, 1);
+        p_row->addWidget(bw_l);
+        p_row->addWidget(plot_bw_edit, 1);
+        dtl->addLayout(p_row);
+
+        plot_est_lbl = new QLabel("—");
+        plot_est_lbl->setWordWrap(true);
+        plot_est_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; font-weight: bold; padding: 4px 6px; border-radius: 4px; border: 1px solid %3;")
+                                    .arg(Theme::BG_INPUT, Theme::ACCENT_ZERO, Theme::BORDER_INPUT));
+        dtl->addWidget(plot_est_lbl);
+        left_v->addWidget(bode_tools_card);
+
         left_v->addStretch(1);
 
         // Right Plot Panel (Bode / Nyquist Switcher + Asymptotes, Mirror, Margin & Ghost Toggles)
@@ -244,20 +340,22 @@ public:
         attachCanvasZoomShortcuts(this, canvas);
         rl->addWidget(canvas, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
+        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 375), right_card);
 
         // Connections
         connect(solve_btn, &QPushButton::clicked, this, &FrequencyResponseTab::applyPolyNumDen);
         connect(num_edit, &QLineEdit::returnPressed, this, &FrequencyResponseTab::applyPolyNumDen);
         connect(den_edit, &QLineEdit::returnPressed, this, &FrequencyResponseTab::applyPolyNumDen);
 
-        connect(gain_edit, &QLineEdit::editingFinished, this, [this]() {
+        auto applyGainEdit = [this]() {
             if (updating_ui) return;
             double g = parseNumericInput(gain_edit->text().toStdString(), 1.0);
             if (domain_combo->currentIndex() != 2) model->plant_gain = g;
             else model->filter_gain = g;
             evaluateCurrent(true);
-        });
+        };
+        connect(gain_edit, &QLineEdit::editingFinished, this, applyGainEdit);
+        connect(gain_edit, &QLineEdit::returnPressed,   this, applyGainEdit);
 
         comp_card->onChanged = [this]() {
             if (updating_ui) return;
@@ -308,6 +406,36 @@ public:
             connect(ed, &QLineEdit::returnPressed,   this, [this]() { evaluateCurrent(false); });
         }
 
+        // Card 4 Connections: Bode Gain K Synthesizer & Paper-Plot Estimator
+        connect(design_mode_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+            if (idx == 0) design_target_edit->setText("10.0");
+            else if (idx == 1) design_target_edit->setText("50.0");
+            else design_target_edit->setText("15.0");
+            runBodeGainDesigner();
+        });
+        connect(solve_k_btn, &QPushButton::clicked, this, &FrequencyResponseTab::runBodeGainDesigner);
+        connect(design_target_edit, &QLineEdit::returnPressed, this, &FrequencyResponseTab::runBodeGainDesigner);
+        connect(apply_k_btn, &QPushButton::clicked, this, [this]() {
+            if (!last_k_design.ok || domain_combo->currentIndex() == 2) return;
+            model->plant_gain = last_k_design.solved_k;
+            updating_ui = true;
+            gain_edit->setText(QString::number(model->plant_gain, 'g', 6));
+            cursor_w_edit->setText(QString::number(last_k_design.design_w, 'g', 5));
+            updating_ui = false;
+            evaluateCurrent(true);
+        });
+
+        connect(plot_pm_edit, &QLineEdit::textChanged, this, &FrequencyResponseTab::updatePlotOnlyEstimator);
+        connect(plot_bw_edit, &QLineEdit::textChanged, this, &FrequencyResponseTab::updatePlotOnlyEstimator);
+        connect(copy_live_btn, &QPushButton::clicked, this, [this]() {
+            if (!canvas->freq_res.has_value()) return;
+            const auto& r = canvas->freq_res.value();
+            if (r.pm_deg.has_value()) plot_pm_edit->setText(QString::fromStdString(PRECISION.fmt(r.pm_deg.value())));
+            if (r.w_bw.has_value())   plot_bw_edit->setText(QString::fromStdString(PRECISION.fmt(r.w_bw.value())));
+            else if (r.w_ol_bw_approx.has_value()) plot_bw_edit->setText(QString::fromStdString(PRECISION.fmt(r.w_ol_bw_approx.value())));
+            updatePlotOnlyEstimator();
+        });
+
         connect(rb_bode, &QRadioButton::toggled, this, [this](bool is_bode) {
             canvas->nyquist_mode = !is_bode;
             bool is_z = (domain_combo->currentIndex() == 2);
@@ -326,7 +454,57 @@ public:
             evaluateCurrent(false);
         };
 
+        updatePlotOnlyEstimator();
         loadFromModel();
+    }
+
+    void runBodeGainDesigner() {
+        if (!design_mode_combo || !design_target_edit || domain_combo->currentIndex() == 2) return;
+        int t_mode = design_mode_combo->currentIndex();
+        double t_val = parseNumericInput(design_target_edit->text().toStdString(), 10.0);
+        last_k_design = FrequencyDomainEngine::designGainK(model, include_pid_chk->isChecked(), t_mode, t_val);
+
+        apply_k_btn->setEnabled(last_k_design.ok);
+        if (last_k_design.ok) {
+            QString col = last_k_design.cl_stable ? Theme::ACCENT_PID : Theme::ACCENT_OPEN;
+            design_status_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 10px; border:none;").arg(col));
+            design_status_lbl->setText(QString::fromStdString("✔ " + last_k_design.summary));
+            design_math_w->setLatex(QString::fromStdString(last_k_design.latex_steps));
+            design_math_w->setVisible(true);
+        } else {
+            design_status_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border:none;").arg(Theme::ACCENT_OPEN));
+            design_status_lbl->setText(QString::fromStdString("⚠ " + last_k_design.summary));
+            design_math_w->setVisible(false);
+        }
+    }
+
+    void updatePlotOnlyEstimator() {
+        if (!plot_pm_edit || !plot_bw_edit || !plot_est_lbl) return;
+        double pm = parseNumericInput(plot_pm_edit->text().toStdString(), 0.0);
+        double bw = parseNumericInput(plot_bw_edit->text().toStdString(), 0.0);
+        if (pm <= 0.0 || pm >= 90.0) {
+            plot_est_lbl->setText("Enter 0° < PM < 90° (and ω_BW > 0) from Bode plot");
+            return;
+        }
+        double z  = niseZetaFromPm(pm);
+        double os = niseOsFromZeta(z);
+        if (bw <= 1e-12) {
+            plot_est_lbl->setText(QString("ζ ≈ %1   |   %OS ≈ %2%\n(Enter ω_BW > 0 for ωn, Ts, Tp)")
+                .arg(QString::fromStdString(PRECISION.fmt(z)))
+                .arg(QString::fromStdString(PRECISION.fmt(os))));
+            return;
+        }
+        double wn = niseWnFromBwZeta(bw, z);
+        double ts = niseTsFromBwZeta(bw, z);
+        QString tp_s = (z < 1.0)
+            ? (QString::fromStdString(PRECISION.fmt(niseTpFromBwZeta(bw, z))) + " s")
+            : "N/A (ζ≥1)";
+        plot_est_lbl->setText(QString("ζ ≈ %1   |   %OS ≈ %2%   |   ωn ≈ %3 r/s\nTs (±2%) ≈ %4 s   |   Tp ≈ %5")
+            .arg(QString::fromStdString(PRECISION.fmt(z)))
+            .arg(QString::fromStdString(PRECISION.fmt(os)))
+            .arg(QString::fromStdString(PRECISION.fmt(wn)))
+            .arg(QString::fromStdString(PRECISION.fmt(ts)))
+            .arg(tp_s));
     }
 
     void syncPidCheckboxState() {
@@ -352,14 +530,17 @@ public:
             if (std::abs(pn.leading_gain) <= 1e-14)
                 throw std::runtime_error("Zero numerator: Num cannot be 0.");
 
-            // Preserve exact leading sign (e.g. Den(s) = -s - 2 -> K = -1)
+            // If Num/Den are monic (ratio == 1), preserve any Gain K typed in gain_edit;
+            // if Num/Den contain an explicit leading factor (e.g. 20000 or -s+4), absorb ratio into K.
             double ratio = pn.leading_gain / pd.leading_gain;
 
             if (domain_combo->currentIndex() != 2) {
                 model->zeros = pn.roots;
                 model->poles = pd.roots;
-                if (std::abs(ratio) > 1e-12) {
+                if (std::abs(ratio - 1.0) > 1e-9 && std::abs(ratio) > 1e-12) {
                     model->plant_gain = ratio;
+                } else {
+                    model->plant_gain = parseNumericInput(gain_edit->text().toStdString(), model->plant_gain);
                 }
                 updating_ui = true;
                 poles_card->setValues(model->poles);
@@ -378,8 +559,10 @@ public:
             } else {
                 model->z_zeros = pn.roots;
                 model->z_poles = pd.roots;
-                if (std::abs(ratio - 1.0) > 1e-6 && std::abs(ratio) > 1e-12) {
+                if (std::abs(ratio - 1.0) > 1e-9 && std::abs(ratio) > 1e-12) {
                     model->filter_gain = ratio;
+                } else {
+                    model->filter_gain = parseNumericInput(gain_edit->text().toStdString(), model->filter_gain);
                 }
                 updating_ui = true;
                 poles_card->setValues(model->z_poles);
@@ -407,6 +590,7 @@ public:
         w_min_edit->setEnabled(!is_z);
         w_max_edit->setEnabled(!is_z);
         if (chk_asymp) chk_asymp->setVisible(!canvas->nyquist_mode && !is_z);
+        if (bode_tools_card) bode_tools_card->setVisible(!is_z);
 
         if (!is_z) {
             poly_title_lbl->setText("1. Plant Transfer Function  G(s) = K · Num(s) / Den(s)");
@@ -460,7 +644,6 @@ public:
         if (wmax_e <= wmin_e) wmax_e = wmin_e + 2.0;
         double cw = std::max(1e-6, parseNumericInput(cursor_w_edit->text().toStdString(), 1.0));
 
-        // Honor FeedbackConfigBar's G(s), H(s) <-> Closed-Loop T(s) formula toggle & Gc(s) display
         if (m_idx != 2) {
             tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexS(model, pid_on)));
         } else {
@@ -470,10 +653,21 @@ public:
         auto res = FrequencyDomainEngine::evaluate(model, m_idx, pid_on, wmin_e, wmax_e, cw);
         canvas->freq_res = res;
 
-        // Context-aware Stability Banner & Telemetry Cards
+        auto fmtValInf = [](double v) -> QString {
+            if (!std::isfinite(v)) return (v < 0.0) ? "-∞" : "∞";
+            return QString::fromStdString(PRECISION.fmt(v));
+        };
+        auto fmtOptInf = [&](const std::optional<double>& ov, const char* none_s = "N/A") -> QString {
+            if (!ov.has_value()) return QString::fromUtf8(none_s);
+            return fmtValInf(ov.value());
+        };
+
         QString bg = Theme::BANNER_OK_BG, bd = Theme::BANNER_OK_BD, fg = Theme::BANNER_OK_FG;
 
         if (m_idx != 2) {
+            if (m_card5_title) m_card5_title->setText("2ND-ORDER TRANSIENT EST. (BODE)");
+            if (m_card6_title) m_card6_title->setText("SYSTEM TYPE, Kp/Kv/Ka & e_ss");
+
             bool pm_ok = !res.pm_deg.has_value() || (res.pm_deg.value() > 0.0);
             bool gm_ok = !res.gm_db.has_value()  || (res.gm_db.value() > 0.0);
 
@@ -530,25 +724,101 @@ public:
                 .arg(QString::fromStdString(dc_str))
                 .arg(ghost_note));
 
+            // Card 1: Phase Margin + any secondary 0 dB crossing (e.g. P10.44)
             QString gc_multi = (res.num_gc_crossings > 1) ? QString(" (%1×)").arg(res.num_gc_crossings) : "";
-            QString pc_multi = (res.num_pc_crossings > 1) ? QString(" (%1×)").arg(res.num_pc_crossings) : "";
-
-            m_card1->setText(QString("PM: %1°%2\n@ ω_gc = %3 rad/s")
+            QString gc_extra;
+            if (res.gc_crossings.size() > 1 && res.w_gc.has_value()) {
+                for (const auto& cx : res.gc_crossings) {
+                    if (std::abs(std::log10(cx.w) - std::log10(res.w_gc.value())) > 1e-3) {
+                        gc_extra = QString("\nOther 0dB: %1° @ %2")
+                            .arg(QString::fromStdString(PRECISION.fmt(cx.margin)))
+                            .arg(QString::fromStdString(PRECISION.fmt(cx.w)));
+                        break;
+                    }
+                }
+            }
+            m_card1->setText(QString("PM: %1°%2\n@ ω_gc = %3 rad/s%4")
                 .arg(QString::fromStdString(PRECISION.fmt(res.pm_deg, false, false, "∞")))
                 .arg(gc_multi)
-                .arg(QString::fromStdString(PRECISION.fmt(res.w_gc, false, false, "None"))));
+                .arg(QString::fromStdString(PRECISION.fmt(res.w_gc, false, false, "None")))
+                .arg(gc_extra));
 
-            m_card2->setText(QString("GM: %1 dB%2\n@ ω_pc = %3 rad/s")
+            // Card 2: Gain Margin + any secondary -180° crossing
+            QString pc_multi = (res.num_pc_crossings > 1) ? QString(" (%1×)").arg(res.num_pc_crossings) : "";
+            QString pc_extra;
+            if (res.pc_crossings.size() > 1 && res.w_pc.has_value()) {
+                for (const auto& cx : res.pc_crossings) {
+                    if (std::abs(std::log10(cx.w) - std::log10(res.w_pc.value())) > 1e-3) {
+                        pc_extra = QString("\nOther 180°: %1 dB @ %2")
+                            .arg(QString::fromStdString(PRECISION.fmt(cx.margin)))
+                            .arg(QString::fromStdString(PRECISION.fmt(cx.w)));
+                        break;
+                    }
+                }
+            }
+            m_card2->setText(QString("GM: %1 dB%2\n@ ω_pc = %3 rad/s%4")
                 .arg(QString::fromStdString(PRECISION.fmt(res.gm_db, false, false, "∞")))
                 .arg(pc_multi)
-                .arg(QString::fromStdString(PRECISION.fmt(res.w_pc, false, false, "None"))));
+                .arg(QString::fromStdString(PRECISION.fmt(res.w_pc, false, false, "None")))
+                .arg(pc_extra));
 
-            m_card3->setText(QString("CL Mr: %1 dB (@ %2 r/s)\n-3dB BW: %3 rad/s")
+            // Card 3: Exact Closed-Loop Mr & -3dB BW + Open-Loop -7dB BW graphical estimate
+            QString ol_bw_line = res.w_ol_bw_approx.has_value()
+                ? QString("\nOL -7dB Est: %1 r/s").arg(QString::fromStdString(PRECISION.fmt(res.w_ol_bw_approx.value())))
+                : "";
+            m_card3->setText(QString("CL Mr: %1 dB (@ %2 r/s)\nCL -3dB BW: %3 r/s%4")
                 .arg(QString::fromStdString(PRECISION.fmt(res.mr_db)))
                 .arg(QString::fromStdString(PRECISION.fmt(res.w_peak)))
-                .arg(QString::fromStdString(PRECISION.fmt(res.w_bw, false, false, "N/A"))));
+                .arg(QString::fromStdString(PRECISION.fmt(res.w_bw, false, false, "N/A")))
+                .arg(ol_bw_line));
+
+            // Card 5: Bode 2nd-Order Transient Estimates (zeta, %OS, wn, Ts, Tp)
+            if (!res.cl_stable) {
+                m_card5->setText("Unstable Closed-Loop\n(Transient N/A)");
+            } else if (!res.est_zeta.has_value()) {
+                m_card5->setText(res.w_gc.has_value() ? "Overdamped (PM ≥ 90°)\n%OS ≈ 0%"
+                                                      : "No 0 dB Gain Crossover\n(Use Tab 2 for exact sim)");
+            } else {
+                QString l1 = QString("ζ ≈ %1  |  %OS ≈ %2%")
+                    .arg(QString::fromStdString(PRECISION.fmt(res.est_zeta.value())))
+                    .arg(QString::fromStdString(PRECISION.fmt(res.est_os_pct.value_or(0.0))));
+                QString l2 = res.est_ts.has_value()
+                    ? QString("Ts ≈ %1 s  |  Tp ≈ %2")
+                        .arg(QString::fromStdString(PRECISION.fmt(res.est_ts.value())))
+                        .arg(res.est_tp.has_value() ? (QString::fromStdString(PRECISION.fmt(res.est_tp.value())) + " s") : "N/A")
+                    : QString("ω_BW N/A (Ts, Tp N/A)");
+                QString l3 = res.est_wn.has_value()
+                    ? QString("\nωn ≈ %1 rad/s").arg(QString::fromStdString(PRECISION.fmt(res.est_wn.value())))
+                    : "";
+                m_card5->setText(l1 + "\n" + l2 + l3);
+            }
+
+            // Card 6: System Type N, Static Error Constants (Kp, Kv, Ka) & Steady-State Error e_ss
+            QString k_const_s;
+            if (res.sys_type <= 0)      k_const_s = "Kp = " + fmtValInf(res.kp_stat);
+            else if (res.sys_type == 1) k_const_s = "Kv = " + fmtValInf(res.kv_stat);
+            else                        k_const_s = "Ka = " + fmtValInf(res.ka_stat);
+
+            if (!res.cl_stable) {
+                m_card6->setText(QString("Type %1  |  %2\ne_ss: Unstable").arg(res.sys_type).arg(k_const_s));
+            } else if (res.is_unity_fb) {
+                m_card6->setText(QString("Type %1  |  %2\nStep e_ss: %3  |  Ramp: %4")
+                    .arg(res.sys_type)
+                    .arg(k_const_s)
+                    .arg(fmtOptInf(res.ess_step))
+                    .arg(fmtOptInf(res.ess_ramp)));
+            } else {
+                m_card6->setText(QString("Type %1 (H≠1)  |  %2\nSys Step e_ss: %3\nActuating 1/(1+Kp): %4")
+                    .arg(res.sys_type)
+                    .arg(k_const_s)
+                    .arg(fmtOptInf(res.ess_step))
+                    .arg(fmtOptInf(res.ea_ss_step)));
+            }
         } else {
             // Discrete Mode Banner & Telemetry
+            if (m_card5_title) m_card5_title->setText("FILTER GAIN SPAN");
+            if (m_card6_title) m_card6_title->setText("SAMPLING & STABILITY");
+
             double w_nyq = PI / std::max(model->ts, 1e-5);
             if (!res.cl_stable) {
                 bg = Theme::BANNER_ERR_BG; bd = Theme::BANNER_ERR_BD; fg = Theme::BANNER_ERR_FG;
@@ -579,19 +849,33 @@ public:
                 .arg(QString::fromStdString(PRECISION.fmt(res.peak_mag_db)))
                 .arg(QString::fromStdString(PRECISION.fmt(res.w_peak)))
                 .arg(QString::fromStdString(PRECISION.fmt(res.w_bw, false, false, "N/A"))));
+
+            m_card5->setText(QString("-3dB Ref: %1 dB\nLinear |H| @ Cursor: %2")
+                .arg(QString::fromStdString(PRECISION.fmt(res.bw_ref_db)))
+                .arg(QString::fromStdString(PRECISION.fmt(std::abs(res.cursor_c)))));
+
+            m_card6->setText(QString("Ts = %1 s  (fs = %2 Hz)\nmax|z_pole| = %3")
+                .arg(QString::fromStdString(PRECISION.fmt(model->ts)))
+                .arg(QString::fromStdString(PRECISION.fmt(1.0 / std::max(model->ts, 1e-5))))
+                .arg(QString::fromStdString(PRECISION.fmt(res.max_z_pole_mag))));
         }
 
         const char* sym = (m_idx == 0) ? "L" : ((m_idx == 1) ? "T" : "H");
-        m_card4->setText(QString("ω = %1 rad/s\n|%2| = %3 dB  |  ∠%2 = %4°")
+        m_card4->setText(QString("ω = %1 rad/s\n|%2| = %3 dB (%4)  |  ∠%2 = %5°")
             .arg(QString::fromStdString(PRECISION.fmt(res.cursor_w)))
             .arg(sym)
             .arg(QString::fromStdString(PRECISION.fmt(res.cursor_mag_db)))
+            .arg(QString::fromStdString(PRECISION.fmt(std::abs(res.cursor_c))))
             .arg(QString::fromStdString(PRECISION.fmt(res.cursor_phase_deg))));
 
         margin_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1.5px solid %2; border-radius: 5px; }").arg(bg, bd));
         banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(fg));
         banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
         banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
+
+        if (m_idx != 2 && last_k_design.ok) {
+            runBodeGainDesigner();
+        }
 
         canvas->update();
         if (notify) model->notify("freq_resp");

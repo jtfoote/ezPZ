@@ -14,6 +14,27 @@ struct BodeCornerFactor {
     double zeta = 1.0;    // Damping ratio for quadratic pairs
 };
 
+struct BodeCrossoverInfo {
+    double w = 0.0;
+    double margin = 0.0;   // PM (deg) for GC; GM (dB) for PC
+    double ref_deg = -180.0;
+    bool rising = false;   // True if |L| (for GC) or phase (for PC) crosses upward
+};
+
+struct BodeGainDesignResult {
+    bool ok = false;
+    bool cl_stable = false;
+    double solved_k = 1.0;
+    double design_w = 1.0;        // w_pc (for GM) or w_gc* (for PM / %OS)
+    double req_pm_deg = 0.0;
+    double req_zeta = 0.0;
+    double l1_mag_db = 0.0;       // |L_{K=1}(j*w)| in dB
+    double l_cur_mag_db = 0.0;    // |L_{K_cur}(j*w)| in dB
+    int num_candidates = 0;
+    std::string summary;
+    std::string latex_steps;
+};
+
 struct FreqResponseResult {
     int mode_idx = 0; // 0 = Continuous Open-Loop L(jw), 1 = Continuous Closed-Loop T(jw), 2 = Discrete H(e^{jwTs})
     std::vector<double> w;
@@ -38,7 +59,7 @@ struct FreqResponseResult {
     std::vector<double> corner_freqs;
     std::vector<std::string> corner_labels;
 
-    // Open-Loop Stability Margins (Evaluated on L(jw) across extended sweep)
+    // Open-Loop Stability Margins & Full Multi-Crossover Lists (Evaluated on L(jw))
     std::optional<double> w_gc;       // Critical Gain Crossover (0 dB)
     std::optional<double> pm_deg;     // Phase Margin in (-180, +180] deg
     double pm_ref_deg = -180.0;       // Nearest odd-180 deg reference line at w_gc
@@ -47,6 +68,8 @@ struct FreqResponseResult {
     double pc_ref_deg = -180.0;       // Phase line crossed at w_pc
     int num_gc_crossings = 0;
     int num_pc_crossings = 0;
+    std::vector<BodeCrossoverInfo> gc_crossings;
+    std::vector<BodeCrossoverInfo> pc_crossings;
 
     // Algebraic Pole Stability Checks
     int ol_rhp_poles = 0;
@@ -59,8 +82,27 @@ struct FreqResponseResult {
     double peak_mag_db = 0.0;         // Peak of plotted curve (or CL peak in Mode 0)
     double mr_db = 0.0;               // Closed-loop resonant peak |T(j*wr)|_dB
     double w_peak = 0.0;              // Resonant peak frequency wr (rad/s)
-    std::optional<double> w_bw;       // Closed-loop (or filter) -3 dB bandwidth (rad/s)
+    std::optional<double> w_bw;       // Exact closed-loop (or filter) -3 dB bandwidth (rad/s)
     double bw_ref_db = -3.0103;       // Horizontal dB level used for -3 dB bandwidth
+
+    // 2nd-Order Frequency-Response Transient Approximations (Nise Sec. 10.7 - 10.9)
+    std::optional<double> w_ol_bw_approx; // Open-loop -7 dB graphical BW approximation
+    std::optional<double> est_zeta;
+    std::optional<double> est_os_pct;
+    std::optional<double> est_wn;
+    std::optional<double> est_ts;
+    std::optional<double> est_tp;
+
+    // Static Error Constants (Kp, Kv, Ka) & Steady-State Error (Unity & Non-Unity H(s))
+    int sys_type = 0;
+    bool is_unity_fb = true;
+    double kp_stat = 0.0;             // +inf for Type >= 1
+    double kv_stat = 0.0;             // +inf for Type >= 2
+    double ka_stat = 0.0;             // +inf for Type >= 3
+    std::optional<double> ess_step;   // System unit-step tracking error r - y (nullopt if unstable)
+    std::optional<double> ess_ramp;   // System unit-ramp tracking error
+    std::optional<double> ess_parab;  // System unit-parabola tracking error
+    std::optional<double> ea_ss_step; // Actuating unit-step error 1/(1+Kp) when Custom H(0) != 1
 
     // Exact Analytical Cursor Inspection
     double cursor_w = 1.0;
@@ -424,15 +466,17 @@ public:
             }
             sampleContinuousSweep(plot_num, plot_den, fm_plot, res.w, res.c_vals, res.mag_abs, res.mag_db, res.phase_deg);
 
-            // 3. Extract Open-Loop Margins (GM, PM, w_gc, w_pc) on Extended Sweep [10^-6, 10^+6]
+            // 3. Extract Open-Loop Margins (GM, PM, w_gc, w_pc & All Multi-Crossovers) on Extended Sweep [10^-6, 10^+6]
             auto extractLoopMargins = [&](const Poly& nl, const Poly& dl, const FactoredSModel& fml,
                                           std::optional<double>& out_wgc, std::optional<double>& out_pm, double& out_pm_ref,
                                           std::optional<double>& out_wpc, std::optional<double>& out_gm, double& out_pc_ref,
-                                          int& out_n_gc, int& out_n_pc)
+                                          int& out_n_gc, int& out_n_pc,
+                                          std::vector<BodeCrossoverInfo>* gc_vec = nullptr,
+                                          std::vector<BodeCrossoverInfo>* pc_vec = nullptr)
             {
                 double ext_lo = std::min(w_min_exp, -6.0);
                 double ext_hi = std::max(w_max_exp,  6.0);
-                const int n_ext = 1200;
+                const int n_ext = 1400;
                 std::vector<double> w_ext(n_ext), m_abs, m_db, ph_deg;
                 std::vector<Complex> c_ext;
                 for (int i = 0; i < n_ext; ++i) {
@@ -444,11 +488,12 @@ public:
                 double best_pm_score = 1e30;
                 for (int i = 0; i + 1 < n_ext; ++i) {
                     double m1 = m_db[i], m2 = m_db[i + 1];
-                    if (std::abs(m1 - m2) < 1e-9) continue; // Ignore constant 0 dB line
+                    if (std::abs(m1 - m2) < 1e-9) continue;
                     if ((m1 >= 0.0 && m2 < 0.0) || (m1 <= 0.0 && m2 > 0.0)) {
+                        bool rising_db = (m2 > m1);
                         double la = std::log10(w_ext[i]), lb = std::log10(w_ext[i + 1]);
                         double fa = m1;
-                        for (int it = 0; it < 28; ++it) {
+                        for (int it = 0; it < 30; ++it) {
                             double lm = 0.5 * (la + lb);
                             double fm_val = 20.0 * std::log10(std::max(std::abs(evalRatS(nl, dl, std::pow(10.0, lm))), 1e-18));
                             if ((fa >= 0.0 && fm_val >= 0.0) || (fa <= 0.0 && fm_val <= 0.0)) { la = lm; fa = fm_val; }
@@ -460,11 +505,13 @@ public:
                         double ph_gc_deg = (rad_i + std::remainder(rad_gc - rad_i, 2.0 * PI)) * (180.0 / PI);
 
                         double pm = std::remainder(180.0 + ph_gc_deg, 360.0);
-                        if (pm <= -180.0 + 1e-9) pm += 360.0; // Wrap strictly into (-180, +180]
+                        if (pm <= -180.0 + 1e-9) pm += 360.0;
                         double ref_deg = ph_gc_deg - pm;
 
                         ++out_n_gc;
-                        // Prioritize negative PM (instability) or smallest |PM|
+                        if (gc_vec) gc_vec->push_back({wgc, pm, ref_deg, rising_db});
+
+                        // Prioritize negative PM (instability) or smallest positive PM
                         double score = (pm <= 0.0) ? (-1000.0 + pm) : pm;
                         if (score < best_pm_score) {
                             best_pm_score = score;
@@ -479,7 +526,7 @@ public:
                 double best_gm_score = 1e30;
                 for (int i = 0; i + 1 < n_ext; ++i) {
                     double p1 = ph_deg[i], p2 = ph_deg[i + 1];
-                    if (std::abs(p2 - p1) < 1e-6) continue; // Ignore constant -180° phase lines (e.g. 1/s^2 or K < 0)
+                    if (std::abs(p2 - p1) < 1e-6) continue;
                     double u1 = (p1 - 180.0) / 360.0;
                     double u2 = (p2 - 180.0) / 360.0;
                     int k_min = static_cast<int>(std::ceil(std::min(u1, u2) - 1e-9));
@@ -489,10 +536,11 @@ public:
                         bool crosses = (p1 > target_deg && p2 <= target_deg) || (p1 < target_deg && p2 >= target_deg);
                         if (!crosses) continue;
 
+                        bool rising_ph = (p2 > p1);
                         double la = std::log10(w_ext[i]), lb = std::log10(w_ext[i + 1]);
                         double fa = p1 - target_deg;
                         double anchor_rad = p1 * (PI / 180.0);
-                        for (int it = 0; it < 28; ++it) {
+                        for (int it = 0; it < 30; ++it) {
                             double lm = 0.5 * (la + lb);
                             double rad_m = std::arg(evalRatS(nl, dl, std::pow(10.0, lm)));
                             double pm_unw = (anchor_rad + std::remainder(rad_m - anchor_rad, 2.0 * PI)) * (180.0 / PI);
@@ -505,6 +553,8 @@ public:
                         double gm = -db_pc;
 
                         ++out_n_pc;
+                        if (pc_vec) pc_vec->push_back({wpc, gm, target_deg, rising_ph});
+
                         double score = (gm <= 0.0) ? (-1000.0 + gm) : gm;
                         if (score < best_gm_score) {
                             best_gm_score = score;
@@ -519,16 +569,31 @@ public:
             extractLoopMargins(num_l, den_l, fm_loop,
                                res.w_gc, res.pm_deg, res.pm_ref_deg,
                                res.w_pc, res.gm_db, res.pc_ref_deg,
-                               res.num_gc_crossings, res.num_pc_crossings);
+                               res.num_gc_crossings, res.num_pc_crossings,
+                               &res.gc_crossings, &res.pc_crossings);
 
-            // 4. Compute True Closed-Loop Resonant Peak Mr & -3 dB Bandwidth on T(jw)
+            // 4. Compute True Closed-Loop Resonant Peak Mr, -3 dB Bandwidth & Open-Loop -7 dB BW Estimate
             double ext_lo = std::min(w_min_exp, -5.0);
             double ext_hi = std::max(w_max_exp,  5.0);
             const int n_cl = 1000;
-            std::vector<double> w_cl(n_cl), cl_db(n_cl);
+            std::vector<double> w_cl(n_cl), cl_db(n_cl), ol_db_scan(n_cl);
             for (int i = 0; i < n_cl; ++i) {
-                w_cl[i]  = std::pow(10.0, ext_lo + (ext_hi - ext_lo) * double(i) / double(n_cl - 1));
-                cl_db[i] = 20.0 * std::log10(std::max(std::abs(evalRatS(num_cl, den_cl, w_cl[i])), 1e-15));
+                w_cl[i]       = std::pow(10.0, ext_lo + (ext_hi - ext_lo) * double(i) / double(n_cl - 1));
+                cl_db[i]      = 20.0 * std::log10(std::max(std::abs(evalRatS(num_cl, den_cl, w_cl[i])), 1e-15));
+                ol_db_scan[i] = 20.0 * std::log10(std::max(std::abs(evalRatS(num_l,  den_l,  w_cl[i])), 1e-15));
+            }
+
+            // Open-loop -7 dB downward crossing (Nise Sec. 10.9 graphical closed-loop BW estimate)
+            for (int i = 0; i + 1 < n_cl; ++i) {
+                if (ol_db_scan[i] >= -7.0 && ol_db_scan[i + 1] < -7.0) {
+                    double la = std::log10(w_cl[i]), lb = std::log10(w_cl[i + 1]);
+                    for (int it = 0; it < 24; ++it) {
+                        double lm = 0.5 * (la + lb);
+                        double v = 20.0 * std::log10(std::max(std::abs(evalRatS(num_l, den_l, std::pow(10.0, lm))), 1e-18));
+                        if (v >= -7.0) la = lm; else lb = lm;
+                    }
+                    res.w_ol_bw_approx = std::pow(10.0, 0.5 * (la + lb));
+                }
             }
 
             int pk_i = 0;
@@ -536,7 +601,6 @@ public:
             res.mr_db  = cl_db[pk_i];
             res.w_peak = w_cl[pk_i];
             if (pk_i > 0 && pk_i + 1 < n_cl) {
-                // Golden-section polish for exact resonant peak wr & Mr
                 double a = std::log10(w_cl[pk_i - 1]), b = std::log10(w_cl[pk_i + 1]);
                 const double gr = 0.61803398875;
                 for (int it = 0; it < 24; ++it) {
@@ -550,7 +614,6 @@ public:
             }
             res.peak_mag_db = res.mr_db;
 
-            // Closed-Loop -3 dB reference relative to T(0) if finite & non-zero, else relative to peak
             double cl_ref_db = (fm_cl.n_zero_orig == 0 && fm_cl.n_pole_orig == 0 && std::abs(fm_cl.k_bode) > 1e-12)
                 ? (20.0 * std::log10(std::abs(fm_cl.k_bode)))
                 : res.mr_db;
@@ -565,6 +628,72 @@ public:
                     }
                     res.w_bw = std::pow(10.0, 0.5 * (la + lb));
                     break;
+                }
+            }
+
+            // 4B. Bode <-> 2nd-Order Transient Approximation Bridge (Nise Sec. 10.7 - 10.9)
+            if (res.cl_stable && res.pm_deg.has_value() && res.pm_deg.value() > 0.0 && res.pm_deg.value() < 89.99) {
+                double z_est = niseZetaFromPm(res.pm_deg.value());
+                res.est_zeta   = z_est;
+                res.est_os_pct = niseOsFromZeta(z_est);
+                if (res.w_bw.has_value() && res.w_bw.value() > 1e-12) {
+                    res.est_wn = niseWnFromBwZeta(res.w_bw.value(), z_est);
+                    res.est_ts = niseTsFromBwZeta(res.w_bw.value(), z_est);
+                    if (z_est < 1.0) res.est_tp = niseTpFromBwZeta(res.w_bw.value(), z_est);
+                }
+            }
+
+            // 4C. Static Error Constants (Kp, Kv, Ka) & Steady-State Tracking Error e_ss
+            res.is_unity_fb = model->unity_feedback_s;
+            res.sys_type    = fm_loop.n_pole_orig - fm_loop.n_zero_orig;
+            const double INF_V = std::numeric_limits<double>::infinity();
+            if (res.sys_type < 0) {
+                res.kp_stat = 0.0; res.kv_stat = 0.0; res.ka_stat = 0.0;
+            } else if (res.sys_type == 0) {
+                res.kp_stat = fm_loop.k_bode; res.kv_stat = 0.0; res.ka_stat = 0.0;
+            } else if (res.sys_type == 1) {
+                res.kp_stat = INF_V; res.kv_stat = fm_loop.k_bode; res.ka_stat = 0.0;
+            } else if (res.sys_type == 2) {
+                res.kp_stat = INF_V; res.kv_stat = INF_V; res.ka_stat = fm_loop.k_bode;
+            } else {
+                res.kp_stat = INF_V; res.kv_stat = INF_V; res.ka_stat = INF_V;
+            }
+
+            if (res.cl_stable) {
+                double ea_step = (res.sys_type >= 1) ? 0.0
+                    : ((std::abs(1.0 + res.kp_stat) > 1e-12) ? (1.0 / (1.0 + res.kp_stat)) : INF_V);
+
+                if (model->unity_feedback_s) {
+                    res.ess_step  = ea_step;
+                    res.ess_ramp  = (res.sys_type >= 2) ? 0.0
+                        : ((res.sys_type == 1 && std::abs(res.kv_stat) > 1e-15) ? (1.0 / res.kv_stat) : INF_V);
+                    res.ess_parab = (res.sys_type >= 3) ? 0.0
+                        : ((res.sys_type == 2 && std::abs(res.ka_stat) > 1e-15) ? (1.0 / res.ka_stat) : INF_V);
+                } else {
+                    // Exact non-unity system tracking error: E_sys(s)/R(s) = 1 - T(s) = [D_l + N_f*(N_h - D_h)] / D_cl
+                    res.ea_ss_step = ea_step;
+                    Poly diff_h = polyTrim(polyAdd(num_h, polyScale(den_h, Complex(-1.0, 0.0))), 1e-13);
+                    Poly e_num  = polyTrim(polyAdd(den_l, polyMul(num_f, diff_h)), 1e-13);
+                    double dcl_scale = 0.0;
+                    for (const auto& c : den_cl) dcl_scale = std::max(dcl_scale, std::abs(c));
+                    double dcl_c0 = den_cl.empty() ? 0.0 : den_cl.back().real();
+
+                    if (std::abs(dcl_c0) > 1e-13 * dcl_scale) {
+                        int q_orig = 0;
+                        while (e_num.size() > 1 && std::abs(e_num.back()) <= 1e-11 * dcl_scale) {
+                            e_num.pop_back();
+                            ++q_orig;
+                        }
+                        double e_c0 = e_num.empty() ? 0.0 : e_num.back().real();
+                        if (std::abs(e_c0) <= 1e-11 * dcl_scale) {
+                            res.ess_step = 0.0; res.ess_ramp = 0.0; res.ess_parab = 0.0;
+                        } else {
+                            double ratio0 = e_c0 / dcl_c0;
+                            res.ess_step  = (q_orig >= 1) ? 0.0 : ratio0;
+                            res.ess_ramp  = (q_orig >= 2) ? 0.0 : ((q_orig == 1) ? ratio0 : INF_V);
+                            res.ess_parab = (q_orig >= 3) ? 0.0 : ((q_orig == 2) ? ratio0 : INF_V);
+                        }
+                    }
                 }
             }
 
@@ -723,6 +852,199 @@ public:
         double cur_rad  = std::arg(res.cursor_c);
         res.cursor_phase_deg = (near_rad + std::remainder(cur_rad - near_rad, 2.0 * PI)) * (180.0 / PI);
         return res;
+    }
+    // Nise Ch. 11 Frequency-Response Gain K Synthesizer (Target GM, Target PM, or Target %OS)
+    static BodeGainDesignResult designGainK(
+        const SharedSystemModel* model,
+        bool include_pid,
+        int target_mode, // 0 = Target GM (dB), 1 = Target PM (deg), 2 = Target %OS (%)
+        double target_val)
+    {
+        BodeGainDesignResult out;
+        if (!model) return out;
+
+        // Build unit-gain open-loop L_1(s) with plant_gain = 1.0 (preserving active Gc/PID and H(s))
+        auto [num_g1, den_g1] = ComplexTransferFunctionSimulator::buildPlantPolynomials(
+            model->poles, model->zeros, 1.0);
+        Poly num_h = {Complex(1.0, 0.0)}, den_h = {Complex(1.0, 0.0)};
+        if (!model->unity_feedback_s) {
+            std::tie(num_h, den_h) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
+                model->h_poles, model->h_zeros, model->h_gain);
+        }
+        Poly num_c = {Complex(1.0, 0.0)}, den_c = {Complex(1.0, 0.0)};
+        if (model->comp_enabled_s) {
+            std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
+                model->c_poles, model->c_zeros, model->c_gain);
+        } else if (include_pid) {
+            std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPidPolynomials(
+                model->kp, model->ki, model->kd, model->deriv_filter_n, true);
+        }
+
+        Poly num_l1 = polyTrim(polyMul(polyMul(num_c, num_g1), num_h));
+        Poly den_l1 = polyTrim(polyMul(polyMul(den_c, den_g1), den_h));
+        FactoredSModel fm_l1 = factorizeContinuousTF(num_l1, den_l1);
+
+        const int n_ext = 2000;
+        std::vector<double> w_ext(n_ext), m_abs, m_db, ph_deg;
+        std::vector<Complex> c_ext;
+        for (int i = 0; i < n_ext; ++i) {
+            w_ext[i] = std::pow(10.0, -6.0 + 12.0 * double(i) / double(n_ext - 1));
+        }
+        sampleContinuousSweep(num_l1, den_l1, fm_l1, w_ext, c_ext, m_abs, m_db, ph_deg);
+
+        auto isClosedLoopStableAtK = [&](double k_test) -> bool {
+            if (!std::isfinite(k_test) || k_test <= 0.0) return false;
+            Poly d_cl = polyTrim(polyAdd(den_l1, polyScale(num_l1, Complex(k_test, 0.0))));
+            auto rts = solvePolynomialRoots(d_cl);
+            for (const auto& r : rts) if (r.real() >= -1e-6) return false;
+            return !rts.empty();
+        };
+
+        double k_cur = std::abs(model->plant_gain) > 1e-12 ? std::abs(model->plant_gain) : 1.0;
+        double cur_db_shift = 20.0 * std::log10(k_cur);
+
+        if (target_mode == 0) {
+            // Mode 0: Design K for Target Gain Margin GM_req (dB)
+            struct Cand { double w; double l1_db; double k; bool stable; bool falling; };
+            std::vector<Cand> cands;
+
+            for (int i = 0; i + 1 < n_ext; ++i) {
+                double p1 = ph_deg[i], p2 = ph_deg[i + 1];
+                if (std::abs(p2 - p1) < 1e-6) continue;
+                double u1 = (p1 - 180.0) / 360.0, u2 = (p2 - 180.0) / 360.0;
+                int k_min = static_cast<int>(std::ceil(std::min(u1, u2) - 1e-9));
+                int k_max = static_cast<int>(std::floor(std::max(u1, u2) + 1e-9));
+                for (int k = k_min; k <= k_max; ++k) {
+                    double t_deg = 180.0 + 360.0 * double(k);
+                    if (!((p1 > t_deg && p2 <= t_deg) || (p1 < t_deg && p2 >= t_deg))) continue;
+                    double la = std::log10(w_ext[i]), lb = std::log10(w_ext[i + 1]);
+                    double fa = p1 - t_deg, anchor_rad = p1 * (PI / 180.0);
+                    for (int it = 0; it < 32; ++it) {
+                        double lm = 0.5 * (la + lb);
+                        double rm = std::arg(evalRatS(num_l1, den_l1, std::pow(10.0, lm)));
+                        double pu = (anchor_rad + std::remainder(rm - anchor_rad, 2.0 * PI)) * (180.0 / PI);
+                        double fv = pu - t_deg;
+                        if ((fa >= 0.0 && fv >= 0.0) || (fa <= 0.0 && fv <= 0.0)) { la = lm; fa = fv; }
+                        else lb = lm;
+                    }
+                    double wpc = std::pow(10.0, 0.5 * (la + lb));
+                    double l1_db = 20.0 * std::log10(std::max(std::abs(evalRatS(num_l1, den_l1, wpc)), 1e-18));
+                    double kv = std::pow(10.0, (-target_val - l1_db) / 20.0);
+                    cands.push_back({wpc, l1_db, kv, isClosedLoopStableAtK(kv), (p2 < p1)});
+                }
+            }
+
+            if (cands.empty()) {
+                out.summary = "No -180° phase crossover exists (GM = ∞ for all K > 0).";
+                return out;
+            }
+            std::sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
+                if (a.stable != b.stable) return a.stable > b.stable;
+                if (a.falling != b.falling) return a.falling > b.falling;
+                return a.w < b.w;
+            });
+
+            const auto& best = cands.front();
+            out.ok             = true;
+            out.cl_stable      = best.stable;
+            out.solved_k       = best.k;
+            out.design_w       = best.w;
+            out.l1_mag_db      = best.l1_db;
+            out.l_cur_mag_db   = best.l1_db + cur_db_shift;
+            out.num_candidates = static_cast<int>(cands.size());
+            out.summary = "ω_pc = " + PRECISION.fmt(best.w) + " rad/s  ➔  K = " + PRECISION.fmt(best.k) +
+                          (best.stable ? " (CL Stable)" : " (⚠ CL Unstable!)");
+            out.latex_steps =
+                "\\angle L(j\\omega_{pc}) = -180^\\circ \\Rightarrow \\omega_{pc} = " + PRECISION.fmt(best.w) + "\\;\\mathrm{rad/s}, \\quad "
+                "|L_{K=1}(j\\omega_{pc})| = " + PRECISION.fmt(best.l1_db) + "\\;\\mathrm{dB} \\Rightarrow "
+                "K = 10^{(" + PRECISION.fmt(-target_val) + " - (" + PRECISION.fmt(best.l1_db) + "))/20} = " + PRECISION.fmt(best.k);
+            return out;
+        }
+
+        // Mode 1 (Target PM_req) or Mode 2 (Target %OS -> zeta -> PM_req)
+        double req_pm = target_val;
+        double req_z  = 0.0;
+        if (target_mode == 2) {
+            if (target_val <= 0.0 || target_val >= 100.0) {
+                out.summary = "Target %OS must be between 0% and 100%.";
+                return out;
+            }
+            req_z  = niseZetaFromOs(target_val);
+            req_pm = nisePmFromZeta(req_z);
+        } else {
+            if (target_val <= -180.0 || target_val > 180.0) {
+                out.summary = "Target Phase Margin must be in (-180°, 180°].";
+                return out;
+            }
+            if (target_val > 0.0 && target_val < 90.0) req_z = niseZetaFromPm(target_val);
+        }
+
+        struct PmCand { double w; double ph_deg; double l1_db; double k; bool stable; bool falling; };
+        std::vector<PmCand> cands;
+
+        for (int i = 0; i + 1 < n_ext; ++i) {
+            double p1 = ph_deg[i], p2 = ph_deg[i + 1];
+            if (std::abs(p2 - p1) < 1e-6) continue;
+            // Solve ph_deg == (2k + 1)*180 + req_pm
+            double u1 = (p1 - 180.0 - req_pm) / 360.0;
+            double u2 = (p2 - 180.0 - req_pm) / 360.0;
+            int k_min = static_cast<int>(std::ceil(std::min(u1, u2) - 1e-9));
+            int k_max = static_cast<int>(std::floor(std::max(u1, u2) + 1e-9));
+            for (int k = k_min; k <= k_max; ++k) {
+                double t_deg = 180.0 + 360.0 * double(k) + req_pm;
+                if (!((p1 > t_deg && p2 <= t_deg) || (p1 < t_deg && p2 >= t_deg))) continue;
+                double la = std::log10(w_ext[i]), lb = std::log10(w_ext[i + 1]);
+                double fa = p1 - t_deg, anchor_rad = p1 * (PI / 180.0);
+                for (int it = 0; it < 32; ++it) {
+                    double lm = 0.5 * (la + lb);
+                    double rm = std::arg(evalRatS(num_l1, den_l1, std::pow(10.0, lm)));
+                    double pu = (anchor_rad + std::remainder(rm - anchor_rad, 2.0 * PI)) * (180.0 / PI);
+                    double fv = pu - t_deg;
+                    if ((fa >= 0.0 && fv >= 0.0) || (fa <= 0.0 && fv <= 0.0)) { la = lm; fa = fv; }
+                    else lb = lm;
+                }
+                double wgc = std::pow(10.0, 0.5 * (la + lb));
+                double l1_db = 20.0 * std::log10(std::max(std::abs(evalRatS(num_l1, den_l1, wgc)), 1e-18));
+                double kv = std::pow(10.0, -l1_db / 20.0);
+                cands.push_back({wgc, t_deg, l1_db, kv, isClosedLoopStableAtK(kv), (p2 < p1)});
+            }
+        }
+
+        if (cands.empty()) {
+            out.summary = "Phase never reaches " + PRECISION.fmt(-180.0 + req_pm) + "° (PM = " + PRECISION.fmt(req_pm) + "° unreachable by gain K alone).";
+            return out;
+        }
+        std::sort(cands.begin(), cands.end(), [](const PmCand& a, const PmCand& b) {
+            if (a.stable != b.stable) return a.stable > b.stable;
+            if (a.falling != b.falling) return a.falling > b.falling;
+            return a.w < b.w;
+        });
+
+        const auto& best = cands.front();
+        out.ok             = true;
+        out.cl_stable      = best.stable;
+        out.solved_k       = best.k;
+        out.design_w       = best.w;
+        out.req_pm_deg     = req_pm;
+        out.req_zeta       = req_z;
+        out.l1_mag_db      = best.l1_db;
+        out.l_cur_mag_db   = best.l1_db + cur_db_shift;
+        out.num_candidates = static_cast<int>(cands.size());
+        out.summary = "ω_gc* = " + PRECISION.fmt(best.w) + " rad/s (∠ = " + PRECISION.fmt(best.ph_deg) + "°)  ➔  K = " +
+                      PRECISION.fmt(best.k) + (best.stable ? " (CL Stable)" : " (⚠ CL Unstable!)");
+
+        std::string pre_ltx;
+        if (target_mode == 2) {
+            pre_ltx = "\\%OS = " + PRECISION.fmt(target_val) + "\\% \\Rightarrow \\zeta = " + PRECISION.fmt(req_z) +
+                      " \\Rightarrow \\mathrm{PM}_{\\mathrm{req}} = " + PRECISION.fmt(req_pm) + "^\\circ, \\quad ";
+        } else {
+            pre_ltx = "\\mathrm{PM}_{\\mathrm{req}} = " + PRECISION.fmt(req_pm) + "^\\circ, \\quad ";
+        }
+        out.latex_steps = pre_ltx +
+            "\\angle L(j\\omega_{gc}^*) = " + PRECISION.fmt(best.ph_deg) + "^\\circ \\Rightarrow \\omega_{gc}^* = " +
+            PRECISION.fmt(best.w) + "\\;\\mathrm{rad/s}, \\quad |L_{K=1}| = " + PRECISION.fmt(best.l1_db) +
+            "\\;\\mathrm{dB} \\Rightarrow K = 10^{" + PRECISION.fmt(-best.l1_db) + "/20} = " + PRECISION.fmt(best.k);
+        return out;
     }
 };
 
@@ -1146,6 +1468,39 @@ protected:
                             QColor(Theme::ACCENT_POLE), 10.0);
                     }
                 }
+                // Secondary Gain Crossovers (e.g. resonant systems like P10.44 crossing 0 dB twice)
+                for (const auto& cx : r.gc_crossings) {
+                    if (r.w_gc.has_value() && std::abs(std::log10(cx.w) - std::log10(r.w_gc.value())) < 1e-3) continue;
+                    double lw = std::log10(cx.w);
+                    if (lw < l_min || lw > l_max) continue;
+                    QPointF m0    = toMagPx(cx.w, 0.0);
+                    QPointF p_act = toPhPx(cx.w, cx.ref_deg + cx.margin);
+                    p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.1, Qt::DashLine));
+                    p.drawLine(m0, p_act);
+                    p.setBrush(QColor(Theme::BG_PLOT));
+                    p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.8));
+                    p.drawEllipse(m0, 3.8, 3.8);
+                    p.drawEllipse(p_act, 3.8, 3.8);
+                    drawBoundedBadge(p, rect_ph, p_act,
+                        QString("PM'=%1° @ %2")
+                            .arg(QString::fromStdString(PRECISION.fmt(cx.margin, true)))
+                            .arg(QString::fromStdString(PRECISION.fmt(cx.w))),
+                        QColor(Theme::ACCENT_PID), 10.0);
+                }
+                // Secondary Phase Crossovers
+                for (const auto& cx : r.pc_crossings) {
+                    if (r.w_pc.has_value() && std::abs(std::log10(cx.w) - std::log10(r.w_pc.value())) < 1e-3) continue;
+                    double lw = std::log10(cx.w);
+                    if (lw < l_min || lw > l_max) continue;
+                    QPointF m_act = toMagPx(cx.w, -cx.margin);
+                    QPointF p_ref = toPhPx(cx.w, cx.ref_deg);
+                    p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.1, Qt::DashLine));
+                    p.drawLine(m_act, p_ref);
+                    p.setBrush(QColor(Theme::BG_PLOT));
+                    p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.8));
+                    p.drawEllipse(m_act, 3.8, 3.8);
+                    p.drawEllipse(p_ref, 3.8, 3.8);
+                }
             } else {
                 // Closed-Loop T(jw) or Discrete H(e^{jwTs}): -3 dB Bandwidth & Resonant Peak Mr Callouts
                 p.save();
@@ -1470,7 +1825,7 @@ protected:
         drag_moved = false;
 
         if (!nyquist_mode && e->button() == Qt::LeftButton) {
-            updateFreqFromBodePx(e->pos().x());
+            updateFreqFromBodePx(e->pos().x(), true);
         } else if (nyquist_mode && (e->button() == Qt::LeftButton || e->button() == Qt::RightButton)) {
             ensureNyquistUserBounds();
             panning = true;
@@ -1525,14 +1880,35 @@ private:
     double last_nyq_upp = 0.01;
     double last_nyq_r0 = -2.5, last_nyq_r1 = 2.5, last_nyq_i0 = -2.5, last_nyq_i1 = 2.5;
 
-    void updateFreqFromBodePx(double px) {
+    void updateFreqFromBodePx(double px, bool allow_snap = false) {
         if (!freq_res.has_value() || freq_res->w.empty()) return;
+        const auto& r = freq_res.value();
         double pad_l = 62.0, pad_r = 22.0;
         double ew = std::max(20.0, width() - pad_l - pad_r);
         double frac = std::clamp((px - pad_l) / ew, 0.0, 1.0);
-        double l_min = std::log10(freq_res->w.front());
-        double l_max = std::log10(freq_res->w.back());
+        double l_min = std::log10(r.w.front());
+        double l_max = std::log10(r.w.back());
         double w_sel = std::pow(10.0, l_min + frac * (l_max - l_min));
+
+        if (allow_snap && show_margins && (l_max > l_min)) {
+            std::vector<double> snaps;
+            if (r.mode_idx == 0) {
+                for (const auto& c : r.gc_crossings) snaps.push_back(c.w);
+                for (const auto& c : r.pc_crossings) snaps.push_back(c.w);
+            } else {
+                if (r.w_bw.has_value()) snaps.push_back(r.w_bw.value());
+                if (r.w_peak > 0.0) snaps.push_back(r.w_peak);
+            }
+            double best_dx = 8.5;
+            for (double ws : snaps) {
+                if (ws <= 0.0) continue;
+                double sx = pad_l + (std::log10(ws) - l_min) / (l_max - l_min) * ew;
+                if (std::abs(sx - px) < best_dx) {
+                    best_dx = std::abs(sx - px);
+                    w_sel = ws;
+                }
+            }
+        }
         if (onFrequencySelected) onFrequencySelected(w_sel);
     }
 
