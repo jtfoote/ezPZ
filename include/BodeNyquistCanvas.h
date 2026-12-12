@@ -393,7 +393,8 @@ public:
     {
         FreqResponseResult res;
         res.mode_idx = mode_idx;
-        n_pts = std::max(n_pts, 200);
+        double span_dec = std::max(1.0, w_max_exp - w_min_exp);
+        n_pts = std::clamp(std::max(n_pts, static_cast<int>(std::ceil(span_dec * 140.0))), 200, 3200);
         double ts = std::max(model->ts, 1e-5);
 
         if (mode_idx == 0 || mode_idx == 1) {
@@ -853,6 +854,212 @@ public:
         res.cursor_phase_deg = (near_rad + std::remainder(cur_rad - near_rad, 2.0 * PI)) * (180.0 / PI);
         return res;
     }
+
+    // Exact inverse Bode lookup: find all frequencies ω where |F(jω)| == target_val (dB)
+    // or ∠F(jω) == target_val (deg) on the active Mode 0 / Mode 1 / Mode 2 curve.
+    static std::vector<double> findFrequenciesAtTarget(
+        const SharedSystemModel* model,
+        int mode_idx,       // 0 = Open-Loop L(jw), 1 = Closed-Loop T(jw), 2 = Discrete H(e^{jwTs})
+        bool include_pid,
+        bool search_phase,  // false = Gain (dB), true = Phase (deg)
+        double target_val,
+        double w_min_exp,
+        double w_max_exp)
+    {
+        std::vector<double> matches;
+        if (!model || !std::isfinite(target_val)) return matches;
+        double ts = std::max(model->ts, 1e-5);
+
+        auto dedupPush = [&](double w_cand) {
+            if (!std::isfinite(w_cand) || w_cand <= 0.0) return;
+            for (double existing : matches) {
+                if (std::abs(std::log10(w_cand) - std::log10(existing)) < 1e-4) return;
+            }
+            matches.push_back(w_cand);
+        };
+
+        if (mode_idx == 0 || mode_idx == 1) {
+            auto [num_g, den_g] = ComplexTransferFunctionSimulator::buildPlantPolynomials(
+                model->poles, model->zeros, model->plant_gain);
+            Poly num_h = {Complex(1.0, 0.0)}, den_h = {Complex(1.0, 0.0)};
+            if (!model->unity_feedback_s) {
+                std::tie(num_h, den_h) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
+                    model->h_poles, model->h_zeros, model->h_gain);
+            }
+            Poly num_c = {Complex(1.0, 0.0)}, den_c = {Complex(1.0, 0.0)};
+            if (model->comp_enabled_s) {
+                std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
+                    model->c_poles, model->c_zeros, model->c_gain);
+            } else if (include_pid) {
+                std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPidPolynomials(
+                    model->kp, model->ki, model->kd, model->deriv_filter_n, true);
+            }
+
+            Poly num_f  = polyTrim(polyMul(num_c, num_g));
+            Poly den_f  = polyTrim(polyMul(den_c, den_g));
+            Poly num_l  = polyTrim(polyMul(num_f, num_h));
+            Poly den_l  = polyTrim(polyMul(den_f, den_h));
+            Poly num_cl = polyTrim(polyMul(num_f, den_h));
+            Poly den_cl = polyTrim(polyAdd(den_l, num_l));
+
+            const Poly& p_num = (mode_idx == 0) ? num_l : num_cl;
+            const Poly& p_den = (mode_idx == 0) ? den_l : den_cl;
+            FactoredSModel fm = factorizeContinuousTF(p_num, p_den);
+
+            double ext_lo = std::min(w_min_exp, -6.0);
+            double ext_hi = std::max(w_max_exp,  6.0);
+            const int n_ext = 2000;
+            std::vector<double> w_ext(n_ext), m_abs, m_db, ph_deg;
+            std::vector<Complex> c_ext;
+            for (int i = 0; i < n_ext; ++i) {
+                w_ext[i] = std::pow(10.0, ext_lo + (ext_hi - ext_lo) * double(i) / double(n_ext - 1));
+            }
+            sampleContinuousSweep(p_num, p_den, fm, w_ext, c_ext, m_abs, m_db, ph_deg);
+
+            if (!search_phase) {
+                for (int i = 0; i + 1 < n_ext; ++i) {
+                    double f1 = m_db[i] - target_val;
+                    double f2 = m_db[i + 1] - target_val;
+                    if (std::abs(f1) < 1e-9) { dedupPush(w_ext[i]); continue; }
+                    if ((f1 > 0.0 && f2 <= 0.0) || (f1 < 0.0 && f2 >= 0.0)) {
+                        double la = std::log10(w_ext[i]), lb = std::log10(w_ext[i + 1]), fa = f1;
+                        for (int it = 0; it < 34; ++it) {
+                            double lm = 0.5 * (la + lb);
+                            double db_m = 20.0 * std::log10(std::max(std::abs(evalRatS(p_num, p_den, std::pow(10.0, lm))), 1e-18));
+                            double fm_v = db_m - target_val;
+                            if ((fa >= 0.0 && fm_v >= 0.0) || (fa <= 0.0 && fm_v <= 0.0)) { la = lm; fa = fm_v; }
+                            else lb = lm;
+                        }
+                        dedupPush(std::pow(10.0, 0.5 * (la + lb)));
+                    }
+                }
+            } else {
+                auto scanPhaseS = [&](bool mod360) {
+                    for (int i = 0; i + 1 < n_ext; ++i) {
+                        double p1 = ph_deg[i], p2 = ph_deg[i + 1];
+                        if (std::abs(p2 - p1) < 1e-7) continue;
+                        int k_min = 0, k_max = 0;
+                        if (mod360) {
+                            double u1 = (p1 - target_val) / 360.0, u2 = (p2 - target_val) / 360.0;
+                            k_min = static_cast<int>(std::ceil(std::min(u1, u2) - 1e-9));
+                            k_max = static_cast<int>(std::floor(std::max(u1, u2) + 1e-9));
+                        }
+                        for (int k = k_min; k <= k_max; ++k) {
+                            double t_deg = target_val + 360.0 * double(k);
+                            if (!((p1 >= t_deg && p2 <= t_deg) || (p1 <= t_deg && p2 >= t_deg))) continue;
+                            double la = std::log10(w_ext[i]), lb = std::log10(w_ext[i + 1]);
+                            double fa = p1 - t_deg, anchor_rad = p1 * (PI / 180.0);
+                            for (int it = 0; it < 34; ++it) {
+                                double lm = 0.5 * (la + lb);
+                                double wm = std::pow(10.0, lm);
+                                double rm = std::arg(evalRatS(p_num, p_den, wm));
+                                double pu = (anchor_rad + std::remainder(rm - anchor_rad, 2.0 * PI)) * (180.0 / PI);
+                                double fv = pu - t_deg;
+                                if ((fa >= 0.0 && fv >= 0.0) || (fa <= 0.0 && fv <= 0.0)) { la = lm; fa = fv; }
+                                else lb = lm;
+                            }
+                            dedupPush(std::pow(10.0, 0.5 * (la + lb)));
+                        }
+                    }
+                };
+                scanPhaseS(false); // Exact unwrapped Bode sheet first
+                if (matches.empty()) scanPhaseS(true); // Fallback to modulo-360° equivalents
+            }
+        } else {
+            // Mode 2: Discrete Digital Filter H(e^{j*w*Ts})
+            Poly num_h = polyScale(polyFromRoots(model->z_zeros), Complex(model->filter_gain, 0.0));
+            Poly den_h = polyFromRoots(model->z_poles);
+            auto [b_h, a_h] = DiscreteFilterSimulator::toCausalBA(num_h, den_h);
+
+            Poly b_fb = {Complex(1.0, 0.0)}, a_fb = {Complex(1.0, 0.0)};
+            if (!model->unity_feedback_z) {
+                Poly n_fb = polyScale(polyFromRoots(model->hz_fb_zeros), Complex(model->hz_fb_gain, 0.0));
+                Poly d_fb = polyFromRoots(model->hz_fb_poles);
+                std::tie(b_fb, a_fb) = DiscreteFilterSimulator::toCausalBA(n_fb, d_fb);
+            }
+            Poly num, den;
+            if (!include_pid) {
+                num = b_h; den = a_h;
+            } else {
+                auto [num_c, den_c] = DiscreteFilterSimulator::buildDiscretePid(model->d_kp, model->d_ki, model->d_kd, ts, true);
+                Poly nf = polyMul(num_c, b_h), df = polyMul(den_c, a_h);
+                num = polyTrim(polyMul(nf, a_fb));
+                den = polyTrim(polyAdd(polyMul(df, a_fb), polyMul(nf, b_fb)));
+            }
+
+            double w_nyq = PI / ts;
+            double w0 = std::max(1e-5, w_nyq * 1e-4);
+            double log_min = std::log10(w0), log_max = std::log10(w_nyq);
+            const int n_pts = 1600;
+            std::vector<double> w_vec(n_pts), m_db(n_pts), ph_deg(n_pts);
+            double prev_rad = 0.0, unwrap_offset = 0.0;
+            for (int i = 0; i < n_pts; ++i) {
+                w_vec[i] = std::pow(10.0, log_min + (log_max - log_min) * double(i) / double(n_pts - 1));
+                Complex val = evalRatZ(num, den, w_vec[i], ts);
+                m_db[i] = 20.0 * std::log10(std::max(std::abs(val), 1e-15));
+                double rad = std::arg(val);
+                if (i > 0) {
+                    double diff = rad - prev_rad;
+                    if (diff > PI) unwrap_offset -= 2.0 * PI;
+                    else if (diff < -PI) unwrap_offset += 2.0 * PI;
+                }
+                prev_rad = rad;
+                ph_deg[i] = (rad + unwrap_offset) * (180.0 / PI);
+            }
+
+            if (!search_phase) {
+                for (int i = 0; i + 1 < n_pts; ++i) {
+                    double f1 = m_db[i] - target_val, f2 = m_db[i + 1] - target_val;
+                    if (std::abs(f1) < 1e-9) { dedupPush(w_vec[i]); continue; }
+                    if ((f1 > 0.0 && f2 <= 0.0) || (f1 < 0.0 && f2 >= 0.0)) {
+                        double la = std::log10(w_vec[i]), lb = std::log10(w_vec[i + 1]), fa = f1;
+                        for (int it = 0; it < 32; ++it) {
+                            double lm = 0.5 * (la + lb);
+                            double db_m = 20.0 * std::log10(std::max(std::abs(evalRatZ(num, den, std::pow(10.0, lm), ts)), 1e-18));
+                            double fv = db_m - target_val;
+                            if ((fa >= 0.0 && fv >= 0.0) || (fa <= 0.0 && fv <= 0.0)) { la = lm; fa = fv; }
+                            else lb = lm;
+                        }
+                        dedupPush(std::pow(10.0, 0.5 * (la + lb)));
+                    }
+                }
+            } else {
+                auto scanPhaseZ = [&](bool mod360) {
+                    for (int i = 0; i + 1 < n_pts; ++i) {
+                        double p1 = ph_deg[i], p2 = ph_deg[i + 1];
+                        if (std::abs(p2 - p1) < 1e-7) continue;
+                        int k_min = 0, k_max = 0;
+                        if (mod360) {
+                            double u1 = (p1 - target_val) / 360.0, u2 = (p2 - target_val) / 360.0;
+                            k_min = static_cast<int>(std::ceil(std::min(u1, u2) - 1e-9));
+                            k_max = static_cast<int>(std::floor(std::max(u1, u2) + 1e-9));
+                        }
+                        for (int k = k_min; k <= k_max; ++k) {
+                            double t_deg = target_val + 360.0 * double(k);
+                            if (!((p1 >= t_deg && p2 <= t_deg) || (p1 <= t_deg && p2 >= t_deg))) continue;
+                            double la = std::log10(w_vec[i]), lb = std::log10(w_vec[i + 1]);
+                            double fa = p1 - t_deg, anchor_rad = p1 * (PI / 180.0);
+                            for (int it = 0; it < 32; ++it) {
+                                double lm = 0.5 * (la + lb);
+                                double rm = std::arg(evalRatZ(num, den, std::pow(10.0, lm), ts));
+                                double pu = (anchor_rad + std::remainder(rm - anchor_rad, 2.0 * PI)) * (180.0 / PI);
+                                double fv = pu - t_deg;
+                                if ((fa >= 0.0 && fv >= 0.0) || (fa <= 0.0 && fv <= 0.0)) { la = lm; fa = fv; }
+                                else lb = lm;
+                            }
+                            dedupPush(std::pow(10.0, 0.5 * (la + lb)));
+                        }
+                    }
+                };
+                scanPhaseZ(false);
+                if (matches.empty()) scanPhaseZ(true);
+            }
+        }
+
+        std::sort(matches.begin(), matches.end());
+        return matches;
+    }
+
     // Nise Ch. 11 Frequency-Response Gain K Synthesizer (Target GM, Target PM, or Target %OS)
     static BodeGainDesignResult designGainK(
         const SharedSystemModel* model,
@@ -1048,6 +1255,47 @@ public:
     }
 };
 
+struct BodePaneView {
+    bool user_x = false;
+    bool user_y = false;
+    double lw_min = -2.0, lw_max = 2.0; // log10(w) bounds
+    double y_min  = -40.0, y_max = 40.0; // dB (mag) or deg (phase)
+    double auto_lw_min = -2.0, auto_lw_max = 2.0;
+    double auto_y_min  = -40.0, auto_y_max = 40.0;
+    QRectF last_rect;
+
+    void reset() {
+        user_x = false;
+        user_y = false;
+    }
+
+    double curLwMin() const { return user_x ? lw_min : auto_lw_min; }
+    double curLwMax() const { return user_x ? lw_max : auto_lw_max; }
+    double curYMin()  const { return user_y ? y_min  : auto_y_min; }
+    double curYMax()  const { return user_y ? y_max  : auto_y_max; }
+
+    void ensureX() {
+        if (!user_x) {
+            lw_min = auto_lw_min;
+            lw_max = auto_lw_max;
+            user_x = true;
+        }
+    }
+
+    void ensureY() {
+        if (!user_y) {
+            y_min = auto_y_min;
+            y_max = auto_y_max;
+            user_y = true;
+        }
+    }
+
+    void ensureBoth() {
+        ensureX();
+        ensureY();
+    }
+};
+
 class BodeNyquistCanvas : public QWidget {
     Q_OBJECT
 public:
@@ -1056,32 +1304,81 @@ public:
     bool show_margins = true;
     bool show_mirror_nyquist = true;
     bool show_ghost = true;
+    bool link_bode_w = true; // Sync horizontal log10(w) across Mag & Phase while keeping vertical pan/zoom independent
     std::optional<FreqResponseResult> freq_res;
     std::function<void(double)> onFrequencySelected;
+    std::function<void(double, double)> onViewportFrequencyRangeChanged; // Dynamic upper/lower sweep window expansion
+    std::function<void()> onResetViewRequested;
 
     // Nyquist Pan/Zoom bounds
     bool nyq_user_bounds = false;
     double n_min_r = -2.5, n_max_r = 2.5, n_min_i = -2.5, n_max_i = 2.5;
 
-    // Bode vertical Y-zoom/pan bounds
-    bool bode_user_bounds = false;
-    double b_db_min = -60.0, b_db_max = 40.0;
-    double b_ph_min = -270.0, b_ph_max = 0.0;
+    // Independent Bode Magnitude & Phase subplot viewports
+    BodePaneView mag_view;
+    BodePaneView phase_view;
 
     bool panning = false;
-    bool drag_moved = false;
+    bool scrubbing_cursor = false;
     QPoint pan_start;
-    QPoint press_px;
+    BodePaneView* active_bode_pane = nullptr;
+    BodePaneView* last_hovered_bode_pane = nullptr;
 
     explicit BodeNyquistCanvas(QWidget* parent = nullptr) : QWidget(parent) {
         setMinimumSize(260, 260);
         setCursor(Qt::CrossCursor);
+        setMouseTracking(true);
     }
 
     void resetView() {
-        nyq_user_bounds  = false;
-        bode_user_bounds = false;
+        nyq_user_bounds = false;
+        mag_view.reset();
+        phase_view.reset();
         n_min_r = -2.5; n_max_r = 2.5; n_min_i = -2.5; n_max_i = 2.5;
+        if (onResetViewRequested) onResetViewRequested();
+        update();
+    }
+
+    void syncLinkedFrequency() {
+        if (!link_bode_w) return;
+        if (mag_view.user_x && !phase_view.user_x) {
+            phase_view.lw_min = mag_view.lw_min;
+            phase_view.lw_max = mag_view.lw_max;
+            phase_view.user_x = true;
+        } else if (phase_view.user_x && !mag_view.user_x) {
+            mag_view.lw_min = phase_view.lw_min;
+            mag_view.lw_max = phase_view.lw_max;
+            mag_view.user_x = true;
+        } else if (mag_view.user_x && phase_view.user_x) {
+            BodePaneView* src = (last_hovered_bode_pane == &phase_view) ? &phase_view : &mag_view;
+            BodePaneView* dst = (src == &mag_view) ? &phase_view : &mag_view;
+            dst->lw_min = src->lw_min;
+            dst->lw_max = src->lw_max;
+        }
+        notifyViewportFrequencySpanIfNeeded();
+        update();
+    }
+
+    void notifySweepRangeEdited() {
+        mag_view.user_x = false;
+        phase_view.user_x = false;
+        update();
+    }
+
+    void ensureFrequencyVisible(double w_target) {
+        if (!std::isfinite(w_target) || w_target <= 0.0) return;
+        double lw = std::log10(w_target);
+        auto shiftPaneIfOut = [&](BodePaneView& pv) {
+            if (!pv.user_x) return;
+            if (lw < pv.lw_min || lw > pv.lw_max) {
+                double half_span = 0.5 * std::max(0.2, pv.lw_max - pv.lw_min);
+                pv.lw_min = lw - half_span;
+                pv.lw_max = lw + half_span;
+            }
+        };
+        shiftPaneIfOut(mag_view);
+        shiftPaneIfOut(phase_view);
+        notifyViewportFrequencySpanIfNeeded();
         update();
     }
 
@@ -1095,11 +1392,10 @@ public:
             n_min_r = mr - sr; n_max_r = mr + sr;
             n_min_i = mi - si; n_max_i = mi + si;
         } else {
-            ensureBodeUserBounds();
-            double mc = 0.5 * (b_db_min + b_db_max), ms = std::clamp((b_db_max - b_db_min) * factor * 0.5, 2.0, 400.0);
-            double pc = 0.5 * (b_ph_min + b_ph_max), ps = std::clamp((b_ph_max - b_ph_min) * factor * 0.5, 10.0, 1440.0);
-            b_db_min = mc - ms; b_db_max = mc + ms;
-            b_ph_min = pc - ps; b_ph_max = pc + ps;
+            refreshAutoBodeViewDefaults();
+            BodePaneView* pv = last_hovered_bode_pane ? last_hovered_bode_pane : &mag_view;
+            zoomBodePaneAround(pv, 0.5, 0.5, factor, true, true);
+            notifyViewportFrequencySpanIfNeeded();
         }
         update();
     }
@@ -1112,16 +1408,119 @@ public:
             n_min_r += dr; n_max_r += dr;
             n_min_i += di; n_max_i += di;
         } else {
-            ensureBodeUserBounds();
-            double d_db = fy * (b_db_max - b_db_min);
-            double d_ph = fy * (b_ph_max - b_ph_min);
-            b_db_min += d_db; b_db_max += d_db;
-            b_ph_min += d_ph; b_ph_max += d_ph;
+            refreshAutoBodeViewDefaults();
+            BodePaneView* pv = last_hovered_bode_pane ? last_hovered_bode_pane : &mag_view;
+            pv->ensureBoth();
+            double dx = fx * (pv->lw_max - pv->lw_min);
+            double dy = fy * (pv->y_max - pv->y_min);
+            pv->lw_min += dx; pv->lw_max += dx;
+            pv->y_min  += dy; pv->y_max  += dy;
+            if (link_bode_w) {
+                BodePaneView* sibling = (pv == &mag_view) ? &phase_view : &mag_view;
+                sibling->lw_min = pv->lw_min;
+                sibling->lw_max = pv->lw_max;
+                sibling->user_x = true;
+            }
+            notifyViewportFrequencySpanIfNeeded();
         }
         update();
     }
 
 protected:
+    static bool isPanGestureEvent(QMouseEvent* e) {
+        // Pan ONLY with Middle-Click or Ctrl + Left-Click (plain Left-Click sweeps the cursor)
+        return (e->button() == Qt::MiddleButton) ||
+               (e->button() == Qt::LeftButton && (e->modifiers() & Qt::ControlModifier));
+    }
+
+    BodePaneView* paneAt(const QPointF& pos) {
+        if (mag_view.last_rect.isValid() && mag_view.last_rect.adjusted(-64, -10, 20, 10).contains(pos)) {
+            return &mag_view;
+        }
+        if (phase_view.last_rect.isValid() && phase_view.last_rect.adjusted(-64, -10, 20, 26).contains(pos)) {
+            return &phase_view;
+        }
+        double split_y = (mag_view.last_rect.isValid() && phase_view.last_rect.isValid())
+            ? (0.5 * (mag_view.last_rect.bottom() + phase_view.last_rect.top()))
+            : (height() * 0.52);
+        return (pos.y() < split_y) ? &mag_view : &phase_view;
+    }
+
+    void notifyViewportFrequencySpanIfNeeded() {
+        if (nyquist_mode || !onViewportFrequencyRangeChanged) return;
+        if (!freq_res.has_value() || freq_res->w.empty() || freq_res->mode_idx == 2) return;
+        if (!mag_view.user_x && !phase_view.user_x) return;
+
+        double req_lo = std::min(mag_view.curLwMin(), phase_view.curLwMin());
+        double req_hi = std::max(mag_view.curLwMax(), phase_view.curLwMax());
+        req_lo = std::clamp(req_lo, -12.0, 11.5);
+        req_hi = std::clamp(req_hi, req_lo + 0.05, 12.0);
+
+        double data_lo = std::log10(freq_res->w.front());
+        double data_hi = std::log10(freq_res->w.back());
+        double vis_span = std::max(0.25, req_hi - req_lo);
+
+        // Whenever either subplot nears or moves past the sampled sweep edges, expand & resample seamlessly!
+        if (req_lo < data_lo + 0.08 * vis_span || req_hi > data_hi - 0.08 * vis_span) {
+            double pad = 0.5 * vis_span;
+            double new_lo = std::clamp(std::min(data_lo, req_lo - pad), -12.0, 11.0);
+            double new_hi = std::clamp(std::max(data_hi, req_hi + pad), new_lo + 0.5, 12.0);
+            if (new_lo < data_lo - 1e-4 || new_hi > data_hi + 1e-4) {
+                onViewportFrequencyRangeChanged(new_lo, new_hi);
+            }
+        }
+    }
+
+    void refreshAutoBodeViewDefaults() {
+        if (!freq_res.has_value() || freq_res->w.empty()) return;
+        const auto& r = freq_res.value();
+        double base_lmin = std::log10(r.w.front());
+        double base_lmax = std::log10(r.w.back());
+        double auto_db_min = -40.0, auto_db_max = 20.0;
+        double auto_ph_min = -180.0, auto_ph_max = 0.0;
+        computeAutoBodeBounds(r, auto_db_min, auto_db_max, auto_ph_min, auto_ph_max);
+
+        mag_view.auto_lw_min   = base_lmin;   mag_view.auto_lw_max   = base_lmax;
+        mag_view.auto_y_min    = auto_db_min; mag_view.auto_y_max    = auto_db_max;
+        phase_view.auto_lw_min = base_lmin;   phase_view.auto_lw_max = base_lmax;
+        phase_view.auto_y_min  = auto_ph_min; phase_view.auto_y_max  = auto_ph_max;
+    }
+
+    void zoomBodePaneAround(BodePaneView* pv, double fx, double fy, double factor, bool zoom_x, bool zoom_y) {
+        if (!pv) return;
+        fx = std::clamp(fx, 0.0, 1.0);
+        fy = std::clamp(fy, 0.0, 1.0);
+        bool is_mag = (pv == &mag_view);
+
+        if (zoom_x) {
+            pv->ensureX();
+            double span_x = pv->lw_max - pv->lw_min;
+            double anchor_x = pv->lw_min + fx * span_x;
+            double new_span_x = std::clamp(span_x * factor, 0.04, 18.0);
+            pv->lw_min = std::clamp(anchor_x - fx * new_span_x, -12.0, 12.0 - new_span_x);
+            pv->lw_max = pv->lw_min + new_span_x;
+
+            if (link_bode_w) {
+                BodePaneView* sibling = is_mag ? &phase_view : &mag_view;
+                sibling->lw_min = pv->lw_min;
+                sibling->lw_max = pv->lw_max;
+                sibling->user_x = true;
+            }
+        }
+
+        if (zoom_y) {
+            pv->ensureY();
+            double span_y = pv->y_max - pv->y_min;
+            // fy = 0 at top (y_max), fy = 1 at bottom (y_min)
+            double anchor_y = pv->y_max - fy * span_y;
+            double min_span = is_mag ? 1.0 : 5.0;
+            double max_span = is_mag ? 800.0 : 2880.0;
+            double new_span_y = std::clamp(span_y * factor, min_span, max_span);
+            pv->y_max = anchor_y + fy * new_span_y;
+            pv->y_min = pv->y_max - new_span_y;
+        }
+    }
+
     void computeAutoBodeBounds(const FreqResponseResult& r, double& db_min, double& db_max, double& ph_min, double& ph_max) const {
         db_min = -40.0; db_max = 20.0;
         ph_min = -180.0; ph_max = 0.0;
@@ -1190,11 +1589,25 @@ protected:
         }
     }
 
-    void ensureBodeUserBounds() {
-        if (!bode_user_bounds && freq_res.has_value()) {
-            computeAutoBodeBounds(freq_res.value(), b_db_min, b_db_max, b_ph_min, b_ph_max);
-            bode_user_bounds = true;
-        }
+    static double niceLinearStep(double span, int target_ticks = 6) {
+        double raw = std::max(span, 1e-6) / double(std::max(2, target_ticks));
+        double p10 = std::pow(10.0, std::floor(std::log10(raw)));
+        double n   = raw / p10;
+        if (n < 1.5) return 1.0 * p10;
+        if (n < 3.5) return 2.0 * p10;
+        if (n < 7.5) return 5.0 * p10;
+        return 10.0 * p10;
+    }
+
+    static double nicePhaseStep(double span) {
+        if (span > 720.0) return 180.0;
+        if (span > 320.0) return 90.0;
+        if (span > 140.0) return 45.0;
+        if (span > 75.0)  return 15.0;
+        if (span > 32.0)  return 10.0;
+        if (span > 14.0)  return 5.0;
+        if (span > 6.0)   return 2.0;
+        return niceLinearStep(span, 5);
     }
 
     static void drawChevronArrow(QPainter& p, QPointF tip, double angle_rad, double len, const QColor& col) {
@@ -1246,7 +1659,10 @@ protected:
     }
 
     void drawBodePlot(QPainter& p, const FreqResponseResult& r) {
-        double pad_l = 62.0, pad_r = 22.0, pad_t = 18.0, pad_b = 34.0, gap = 24.0;
+        refreshAutoBodeViewDefaults();
+
+        double pad_l = 62.0, pad_r = 22.0, pad_t = 18.0, pad_b = 34.0;
+        double gap = link_bode_w ? 24.0 : 32.0;
         double ew = std::max(20.0, width() - pad_l - pad_r);
         double eh_tot = std::max(40.0, height() - pad_t - pad_b - gap);
         double eh_mag = eh_tot * 0.52;
@@ -1254,81 +1670,113 @@ protected:
 
         QRectF rect_mag(pad_l, pad_t, ew, eh_mag);
         QRectF rect_ph(pad_l, pad_t + eh_mag + gap, ew, eh_ph);
+        mag_view.last_rect   = rect_mag;
+        phase_view.last_rect = rect_ph;
 
-        double l_min = std::log10(r.w.front());
-        double l_max = std::log10(r.w.back());
+        double mag_lmin = mag_view.curLwMin(),   mag_lmax = mag_view.curLwMax();
+        double ph_lmin  = phase_view.curLwMin(), ph_lmax  = phase_view.curLwMax();
+        double db_min   = mag_view.curYMin(),    db_max   = mag_view.curYMax();
+        double ph_min   = phase_view.curYMin(),  ph_max   = phase_view.curYMax();
 
-        double db_min, db_max, ph_min, ph_max;
-        if (bode_user_bounds) {
-            db_min = b_db_min; db_max = b_db_max;
-            ph_min = b_ph_min; ph_max = b_ph_max;
-        } else {
-            computeAutoBodeBounds(r, db_min, db_max, ph_min, ph_max);
-        }
+        bool same_x = link_bode_w ||
+                      (std::abs(mag_lmin - ph_lmin) < 1e-6 && std::abs(mag_lmax - ph_lmax) < 1e-6);
 
         auto toMagPx = [&](double w, double db) {
-            double x = rect_mag.left() + (std::log10(w) - l_min) / std::max(l_max - l_min, 1e-9) * rect_mag.width();
+            double x = rect_mag.left() + (std::log10(w) - mag_lmin) / std::max(mag_lmax - mag_lmin, 1e-9) * rect_mag.width();
             double y = rect_mag.top()  + (db_max - db) / std::max(db_max - db_min, 1e-9) * rect_mag.height();
             return QPointF(x, y);
         };
         auto toPhPx = [&](double w, double deg) {
-            double x = rect_ph.left() + (std::log10(w) - l_min) / std::max(l_max - l_min, 1e-9) * rect_ph.width();
+            double x = rect_ph.left() + (std::log10(w) - ph_lmin) / std::max(ph_lmax - ph_lmin, 1e-9) * rect_ph.width();
             double y = rect_ph.top()  + (ph_max - deg) / std::max(ph_max - ph_min, 1e-9) * rect_ph.height();
             return QPointF(x, y);
         };
 
-        // Logarithmic vertical gridlines (decades + sub-decades)
         p.setFont(QFont("Monospace", 8));
-        for (int dec = static_cast<int>(std::floor(l_min)); dec <= static_cast<int>(std::ceil(l_max)); ++dec) {
-            for (int m = 1; m <= 9; ++m) {
-                double w_v = std::pow(10.0, dec) * m;
-                double lw = std::log10(w_v);
-                if (lw < l_min - 1e-9 || lw > l_max + 1e-9) continue;
-                double x = toMagPx(w_v, 0.0).x();
-                p.setPen(QPen(QColor(Theme::GRID_MAJOR), m == 1 ? 1.2 : 0.6));
-                p.drawLine(QPointF(x, rect_mag.top()), QPointF(x, rect_mag.bottom()));
-                p.drawLine(QPointF(x, rect_ph.top()),  QPointF(x, rect_ph.bottom()));
-                if (m == 1) {
-                    p.setPen(QColor(Theme::TEXT_SECONDARY));
-                    p.drawText(QRectF(x - 30, rect_ph.bottom() + 5, 60, 18), Qt::AlignCenter, QString("10^%1").arg(dec));
+
+        auto drawFreqGridForPane = [&](const QRectF& pane_r, double lmin, double lmax, bool draw_labels, double lbl_y) {
+            int d0 = static_cast<int>(std::floor(lmin));
+            int d1 = static_cast<int>(std::ceil(lmax));
+            bool has_major_decade = false;
+
+            for (int dec = d0; dec <= d1; ++dec) {
+                for (int m = 1; m <= 9; ++m) {
+                    double w_v = std::pow(10.0, dec) * double(m);
+                    double lw  = std::log10(w_v);
+                    if (lw < lmin - 1e-9 || lw > lmax + 1e-9) continue;
+                    double x = pane_r.left() + (lw - lmin) / std::max(lmax - lmin, 1e-9) * pane_r.width();
+                    p.setPen(QPen(QColor(Theme::GRID_MAJOR), m == 1 ? 1.2 : 0.6));
+                    p.drawLine(QPointF(x, pane_r.top()), QPointF(x, pane_r.bottom()));
+
+                    if (m == 1) {
+                        has_major_decade = true;
+                        if (draw_labels) {
+                            p.setPen(QColor(Theme::TEXT_SECONDARY));
+                            p.drawText(QRectF(x - 30, lbl_y, 60, 16), Qt::AlignCenter, QString("10^%1").arg(dec));
+                        }
+                    } else if (draw_labels && (lmax - lmin) < 1.35 && (m == 2 || m == 5)) {
+                        p.setPen(QColor(Theme::TEXT_MUTED));
+                        p.drawText(QRectF(x - 32, lbl_y, 64, 16), Qt::AlignCenter, QString::number(w_v, 'g', 3));
+                    }
                 }
             }
-        }
+
+            // Fine linear-frequency tick fallback when zoomed tightly inside a sub-decade
+            if (draw_labels && !has_major_decade && (lmax - lmin) < 0.7) {
+                const int n_ticks = 4;
+                p.setPen(QColor(Theme::TEXT_SECONDARY));
+                for (int k = 0; k <= n_ticks; ++k) {
+                    double u = double(k) / double(n_ticks);
+                    double lw = lmin + u * (lmax - lmin);
+                    double x = pane_r.left() + u * pane_r.width();
+                    p.drawText(QRectF(x - 34, lbl_y, 68, 16), Qt::AlignCenter, QString::number(std::pow(10.0, lw), 'g', 4));
+                }
+            }
+        };
+
+        drawFreqGridForPane(rect_mag, mag_lmin, mag_lmax, !same_x, rect_mag.bottom() + 2.0);
+        drawFreqGridForPane(rect_ph,  ph_lmin,  ph_lmax,  true,    rect_ph.bottom()  + 5.0);
+
         p.setPen(QColor(Theme::TEXT_MUTED));
         p.drawText(QRectF(rect_ph.right() - 120, rect_ph.bottom() + 18, 120, 14), Qt::AlignRight, "ω (rad/s)");
 
         // Horizontal Magnitude Grid
-        double db_span = db_max - db_min;
-        double db_step = (db_span > 160.0) ? 40.0 : ((db_span < 35.0) ? 5.0 : ((db_span < 70.0) ? 10.0 : 20.0));
+        double db_span = std::max(1e-3, db_max - db_min);
+        double db_step = niceLinearStep(db_span, 5);
+        int db_prec = (db_step < 1.0) ? 1 : 0;
         for (double db = std::ceil(db_min / db_step) * db_step; db <= db_max + 1e-6; db += db_step) {
-            double y = toMagPx(r.w.front(), db).y();
+            double y = rect_mag.top() + (db_max - db) / db_span * rect_mag.height();
             bool is_zero_db = std::abs(db) < 1e-3;
             p.setPen(QPen(QColor(is_zero_db ? Theme::AXIS_LINE : Theme::GRID_MAJOR), is_zero_db ? 1.6 : 1.0));
             p.drawLine(QPointF(rect_mag.left(), y), QPointF(rect_mag.right(), y));
             p.setPen(QColor(Theme::TEXT_SECONDARY));
-            p.drawText(QRectF(2, y - 8, pad_l - 6, 16), Qt::AlignRight | Qt::AlignVCenter, QString("%1 dB").arg(db, 0, 'f', 0));
+            p.drawText(QRectF(2, y - 8, pad_l - 6, 16), Qt::AlignRight | Qt::AlignVCenter,
+                       QString("%1 dB").arg(db, 0, 'f', db_prec));
         }
 
         // Horizontal Phase Grid
-        double ph_span = ph_max - ph_min;
-        double ph_step = (ph_span > 540.0) ? 90.0 : ((ph_span < 120.0) ? 15.0 : 45.0);
+        double ph_span = std::max(1e-3, ph_max - ph_min);
+        double ph_step = nicePhaseStep(ph_span);
+        int ph_prec = (ph_step < 1.0) ? 1 : 0;
         for (double deg = std::ceil(ph_min / ph_step) * ph_step; deg <= ph_max + 1e-6; deg += ph_step) {
-            double y = toPhPx(r.w.front(), deg).y();
+            double y = rect_ph.top() + (ph_max - deg) / ph_span * rect_ph.height();
             bool is_odd_180 = (r.mode_idx == 0) && (std::abs(std::remainder(deg - 180.0, 360.0)) < 1e-2);
             p.setPen(QPen(QColor(is_odd_180 ? Theme::ACCENT_POLE : Theme::GRID_MAJOR),
                           is_odd_180 ? 1.3 : 1.0,
                           is_odd_180 ? Qt::DashLine : Qt::SolidLine));
             p.drawLine(QPointF(rect_ph.left(), y), QPointF(rect_ph.right(), y));
-            if (static_cast<int>(std::round(deg)) % 90 == 0 || is_odd_180 || ph_step <= 15.0) {
-                p.setPen(QColor(is_odd_180 ? Theme::ACCENT_POLE : Theme::TEXT_SECONDARY));
-                p.drawText(QRectF(2, y - 8, pad_l - 6, 16), Qt::AlignRight | Qt::AlignVCenter, QString("%1°").arg(deg, 0, 'f', 0));
-            }
+            p.setPen(QColor(is_odd_180 ? Theme::ACCENT_POLE : Theme::TEXT_SECONDARY));
+            p.drawText(QRectF(2, y - 8, pad_l - 6, 16), Qt::AlignRight | Qt::AlignVCenter,
+                       QString("%1°").arg(deg, 0, 'f', ph_prec));
         }
 
-        // Pane Borders
-        p.setPen(QPen(QColor(Theme::BORDER_PANEL), 1.0));
+        // Pane Borders (highlight hovered/active subplot subtly)
+        bool mag_focused = (last_hovered_bode_pane == &mag_view);
+        bool ph_focused  = (last_hovered_bode_pane == &phase_view);
         p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(mag_focused ? Theme::ACCENT_ZERO : Theme::BORDER_PANEL), mag_focused ? 1.3 : 1.0));
         p.drawRect(rect_mag);
+        p.setPen(QPen(QColor(ph_focused ? Theme::ACCENT_LOCUS : Theme::BORDER_PANEL), ph_focused ? 1.3 : 1.0));
         p.drawRect(rect_ph);
 
         // -------------------- TOP PANE: MAGNITUDE (dB) --------------------
@@ -1361,8 +1809,8 @@ protected:
             p.setPen(QPen(QColor(Theme::BG_PLOT), 1.0));
             p.setBrush(QColor(Theme::ACCENT_OPEN));
             for (double wc : r.corner_freqs) {
-                if (std::log10(wc) < l_min || std::log10(wc) > l_max) continue;
-                // Interpolate asymptote dB at wc
+                double lwc = std::log10(wc);
+                if (lwc < mag_lmin || lwc > mag_lmax) continue;
                 auto it = std::lower_bound(r.w.begin(), r.w.end(), wc);
                 size_t idx = (it == r.w.end()) ? (r.w.size() - 1) : static_cast<size_t>(std::distance(r.w.begin(), it));
                 QPointF cpt = toMagPx(wc, r.asymp_db[idx]);
@@ -1428,78 +1876,167 @@ protected:
                 if (r.w_gc.has_value() && r.pm_deg.has_value()) {
                     double wgc = r.w_gc.value();
                     double lw = std::log10(wgc);
-                    if (lw >= l_min && lw <= l_max) {
-                        QPointF m0     = toMagPx(wgc, 0.0);
-                        QPointF p_ref  = toPhPx(wgc, r.pm_ref_deg);
-                        QPointF p_act  = toPhPx(wgc, r.pm_ref_deg + r.pm_deg.value());
+                    bool in_mag_x = (lw >= mag_lmin && lw <= mag_lmax);
+                    bool in_ph_x  = (lw >= ph_lmin  && lw <= ph_lmax);
+
+                    QPointF m0    = toMagPx(wgc, 0.0);
+                    QPointF p_ref = toPhPx(wgc, r.pm_ref_deg);
+                    QPointF p_act = toPhPx(wgc, r.pm_ref_deg + r.pm_deg.value());
+
+                    if (same_x && in_mag_x) {
+                        double y_top = std::clamp(m0.y(), rect_mag.top(), rect_mag.bottom());
+                        double y_bot = std::clamp(p_act.y(), rect_ph.top(), rect_ph.bottom());
                         p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.3, Qt::DotLine));
-                        p.drawLine(m0, p_act);
+                        p.drawLine(QPointF(m0.x(), y_top), QPointF(p_act.x(), y_bot));
+                    } else {
+                        if (in_mag_x) {
+                            p.save(); p.setClipRect(rect_mag);
+                            p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.2, Qt::DotLine));
+                            p.drawLine(QPointF(m0.x(), rect_mag.top()), QPointF(m0.x(), rect_mag.bottom()));
+                            p.restore();
+                        }
+                        if (in_ph_x) {
+                            p.save(); p.setClipRect(rect_ph);
+                            p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.2, Qt::DotLine));
+                            p.drawLine(QPointF(p_act.x(), rect_ph.top()), QPointF(p_act.x(), rect_ph.bottom()));
+                            p.restore();
+                        }
+                    }
+
+                    if (in_mag_x && rect_mag.adjusted(-2, -2, 2, 2).contains(m0)) {
+                        p.setPen(QPen(QColor(Theme::ACCENT_PID), 2.0));
+                        p.setBrush(QColor(Theme::ACCENT_PID));
+                        p.drawEllipse(m0, 4.2, 4.2);
+                    }
+                    if (in_ph_x) {
+                        p.save();
+                        p.setClipRect(rect_ph);
                         p.setPen(QPen(QColor(Theme::ACCENT_PID), 2.5));
                         p.drawLine(p_ref, p_act);
                         p.setBrush(QColor(Theme::ACCENT_PID));
-                        p.drawEllipse(m0, 4.2, 4.2);
                         p.drawEllipse(p_act, 4.2, 4.2);
-                        drawBoundedBadge(p, rect_ph, p_act,
+                        p.restore();
+
+                        QPointF badge_pt(p_act.x(), std::clamp(p_act.y(), rect_ph.top() + 6.0, rect_ph.bottom() - 6.0));
+                        drawBoundedBadge(p, rect_ph, badge_pt,
                             QString("PM=%1° @ ωgc=%2")
                                 .arg(QString::fromStdString(PRECISION.fmt(r.pm_deg, true)))
                                 .arg(QString::fromStdString(PRECISION.fmt(wgc))),
                             QColor(Theme::ACCENT_PID), -10.0);
                     }
                 }
+
                 // Open-Loop Phase Crossover -> Gain Margin
                 if (r.w_pc.has_value() && r.gm_db.has_value()) {
                     double wpc = r.w_pc.value();
                     double lw = std::log10(wpc);
-                    if (lw >= l_min && lw <= l_max) {
-                        QPointF m0    = toMagPx(wpc, 0.0);
-                        QPointF m_act = toMagPx(wpc, -r.gm_db.value());
-                        QPointF p_ref = toPhPx(wpc, r.pc_ref_deg);
+                    bool in_mag_x = (lw >= mag_lmin && lw <= mag_lmax);
+                    bool in_ph_x  = (lw >= ph_lmin  && lw <= ph_lmax);
+
+                    QPointF m0    = toMagPx(wpc, 0.0);
+                    QPointF m_act = toMagPx(wpc, -r.gm_db.value());
+                    QPointF p_ref = toPhPx(wpc, r.pc_ref_deg);
+
+                    if (same_x && in_mag_x) {
+                        double y_top = std::clamp(m_act.y(), rect_mag.top(), rect_mag.bottom());
+                        double y_bot = std::clamp(p_ref.y(), rect_ph.top(), rect_ph.bottom());
                         p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.3, Qt::DotLine));
-                        p.drawLine(m_act, p_ref);
+                        p.drawLine(QPointF(m_act.x(), y_top), QPointF(p_ref.x(), y_bot));
+                    } else {
+                        if (in_mag_x) {
+                            p.save(); p.setClipRect(rect_mag);
+                            p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.2, Qt::DotLine));
+                            p.drawLine(QPointF(m_act.x(), rect_mag.top()), QPointF(m_act.x(), rect_mag.bottom()));
+                            p.restore();
+                        }
+                        if (in_ph_x) {
+                            p.save(); p.setClipRect(rect_ph);
+                            p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.2, Qt::DotLine));
+                            p.drawLine(QPointF(p_ref.x(), rect_ph.top()), QPointF(p_ref.x(), rect_ph.bottom()));
+                            p.restore();
+                        }
+                    }
+
+                    if (in_ph_x && rect_ph.adjusted(-2, -2, 2, 2).contains(p_ref)) {
+                        p.setPen(QPen(QColor(Theme::ACCENT_POLE), 2.0));
+                        p.setBrush(QColor(Theme::ACCENT_POLE));
+                        p.drawEllipse(p_ref, 4.2, 4.2);
+                    }
+                    if (in_mag_x) {
+                        p.save();
+                        p.setClipRect(rect_mag);
                         p.setPen(QPen(QColor(Theme::ACCENT_POLE), 2.5));
                         p.drawLine(m0, m_act);
                         p.setBrush(QColor(Theme::ACCENT_POLE));
                         p.drawEllipse(m_act, 4.2, 4.2);
-                        p.drawEllipse(p_ref, 4.2, 4.2);
-                        drawBoundedBadge(p, rect_mag, m_act,
+                        p.restore();
+
+                        QPointF badge_pt(m_act.x(), std::clamp(m_act.y(), rect_mag.top() + 6.0, rect_mag.bottom() - 6.0));
+                        drawBoundedBadge(p, rect_mag, badge_pt,
                             QString("GM=%1 dB @ ωpc=%2")
                                 .arg(QString::fromStdString(PRECISION.fmt(r.gm_db, true)))
                                 .arg(QString::fromStdString(PRECISION.fmt(wpc))),
                             QColor(Theme::ACCENT_POLE), 10.0);
                     }
                 }
+
                 // Secondary Gain Crossovers (e.g. resonant systems like P10.44 crossing 0 dB twice)
                 for (const auto& cx : r.gc_crossings) {
                     if (r.w_gc.has_value() && std::abs(std::log10(cx.w) - std::log10(r.w_gc.value())) < 1e-3) continue;
                     double lw = std::log10(cx.w);
-                    if (lw < l_min || lw > l_max) continue;
+                    bool in_mag_x = (lw >= mag_lmin && lw <= mag_lmax);
+                    bool in_ph_x  = (lw >= ph_lmin  && lw <= ph_lmax);
                     QPointF m0    = toMagPx(cx.w, 0.0);
                     QPointF p_act = toPhPx(cx.w, cx.ref_deg + cx.margin);
-                    p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.1, Qt::DashLine));
-                    p.drawLine(m0, p_act);
-                    p.setBrush(QColor(Theme::BG_PLOT));
-                    p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.8));
-                    p.drawEllipse(m0, 3.8, 3.8);
-                    p.drawEllipse(p_act, 3.8, 3.8);
-                    drawBoundedBadge(p, rect_ph, p_act,
-                        QString("PM'=%1° @ %2")
-                            .arg(QString::fromStdString(PRECISION.fmt(cx.margin, true)))
-                            .arg(QString::fromStdString(PRECISION.fmt(cx.w))),
-                        QColor(Theme::ACCENT_PID), 10.0);
+
+                    if (same_x && in_mag_x) {
+                        double y_top = std::clamp(m0.y(), rect_mag.top(), rect_mag.bottom());
+                        double y_bot = std::clamp(p_act.y(), rect_ph.top(), rect_ph.bottom());
+                        p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.1, Qt::DashLine));
+                        p.drawLine(QPointF(m0.x(), y_top), QPointF(p_act.x(), y_bot));
+                    }
+                    if (in_mag_x && rect_mag.contains(m0)) {
+                        p.setBrush(QColor(Theme::BG_PLOT));
+                        p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.8));
+                        p.drawEllipse(m0, 3.8, 3.8);
+                    }
+                    if (in_ph_x && rect_ph.contains(p_act)) {
+                        p.setBrush(QColor(Theme::BG_PLOT));
+                        p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.8));
+                        p.drawEllipse(p_act, 3.8, 3.8);
+                        drawBoundedBadge(p, rect_ph, p_act,
+                            QString("PM'=%1° @ %2")
+                                .arg(QString::fromStdString(PRECISION.fmt(cx.margin, true)))
+                                .arg(QString::fromStdString(PRECISION.fmt(cx.w))),
+                            QColor(Theme::ACCENT_PID), 10.0);
+                    }
                 }
+
                 // Secondary Phase Crossovers
                 for (const auto& cx : r.pc_crossings) {
                     if (r.w_pc.has_value() && std::abs(std::log10(cx.w) - std::log10(r.w_pc.value())) < 1e-3) continue;
                     double lw = std::log10(cx.w);
-                    if (lw < l_min || lw > l_max) continue;
+                    bool in_mag_x = (lw >= mag_lmin && lw <= mag_lmax);
+                    bool in_ph_x  = (lw >= ph_lmin  && lw <= ph_lmax);
                     QPointF m_act = toMagPx(cx.w, -cx.margin);
                     QPointF p_ref = toPhPx(cx.w, cx.ref_deg);
-                    p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.1, Qt::DashLine));
-                    p.drawLine(m_act, p_ref);
-                    p.setBrush(QColor(Theme::BG_PLOT));
-                    p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.8));
-                    p.drawEllipse(m_act, 3.8, 3.8);
-                    p.drawEllipse(p_ref, 3.8, 3.8);
+
+                    if (same_x && in_mag_x) {
+                        double y_top = std::clamp(m_act.y(), rect_mag.top(), rect_mag.bottom());
+                        double y_bot = std::clamp(p_ref.y(), rect_ph.top(), rect_ph.bottom());
+                        p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.1, Qt::DashLine));
+                        p.drawLine(QPointF(m_act.x(), y_top), QPointF(p_ref.x(), y_bot));
+                    }
+                    if (in_mag_x && rect_mag.contains(m_act)) {
+                        p.setBrush(QColor(Theme::BG_PLOT));
+                        p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.8));
+                        p.drawEllipse(m_act, 3.8, 3.8);
+                    }
+                    if (in_ph_x && rect_ph.contains(p_ref)) {
+                        p.setBrush(QColor(Theme::BG_PLOT));
+                        p.setPen(QPen(QColor(Theme::ACCENT_POLE), 1.8));
+                        p.drawEllipse(p_ref, 3.8, 3.8);
+                    }
                 }
             } else {
                 // Closed-Loop T(jw) or Discrete H(e^{jwTs}): -3 dB Bandwidth & Resonant Peak Mr Callouts
@@ -1508,33 +2045,45 @@ protected:
                 double y_bw = toMagPx(r.w.front(), r.bw_ref_db).y();
                 p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.2, Qt::DashDotLine));
                 p.drawLine(QPointF(rect_mag.left(), y_bw), QPointF(rect_mag.right(), y_bw));
-                p.restore();
 
                 if (r.w_bw.has_value()) {
                     double wbw = r.w_bw.value();
                     double lw = std::log10(wbw);
-                    if (lw >= l_min && lw <= l_max) {
+                    if (lw >= mag_lmin && lw <= mag_lmax) {
                         QPointF pt_bw = toMagPx(wbw, r.bw_ref_db);
                         p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.4, Qt::DotLine));
                         p.drawLine(pt_bw, QPointF(pt_bw.x(), rect_mag.bottom()));
                         p.setBrush(QColor(Theme::ACCENT_PID));
                         p.drawEllipse(pt_bw, 4.4, 4.4);
-                        drawBoundedBadge(p, rect_mag, pt_bw,
-                            QString("-3dB BW: ω=%1").arg(QString::fromStdString(PRECISION.fmt(wbw))),
-                            QColor(Theme::ACCENT_PID), 10.0);
+                    }
+                }
+                p.restore();
+
+                if (r.w_bw.has_value()) {
+                    double wbw = r.w_bw.value();
+                    double lw = std::log10(wbw);
+                    if (lw >= mag_lmin && lw <= mag_lmax) {
+                        QPointF pt_bw = toMagPx(wbw, r.bw_ref_db);
+                        if (rect_mag.adjusted(-2, -2, 2, 2).contains(pt_bw)) {
+                            drawBoundedBadge(p, rect_mag, pt_bw,
+                                QString("-3dB BW: ω=%1").arg(QString::fromStdString(PRECISION.fmt(wbw))),
+                                QColor(Theme::ACCENT_PID), 10.0);
+                        }
                     }
                 }
                 if (r.w_peak > 0.0) {
                     double lwp = std::log10(r.w_peak);
-                    if (lwp >= l_min && lwp <= l_max) {
+                    if (lwp >= mag_lmin && lwp <= mag_lmax) {
                         QPointF pt_pk = toMagPx(r.w_peak, r.mr_db);
-                        p.setPen(QPen(QColor(Theme::ACCENT_ARROW), 1.8));
-                        p.setBrush(QColor(Theme::ACCENT_ARROW));
-                        p.drawEllipse(pt_pk, 4.2, 4.2);
-                        drawBoundedBadge(p, rect_mag, pt_pk,
-                            QString("Mr=%1 dB @ %2").arg(QString::fromStdString(PRECISION.fmt(r.mr_db)))
-                                                    .arg(QString::fromStdString(PRECISION.fmt(r.w_peak))),
-                            QColor(Theme::ACCENT_ARROW), -10.0);
+                        if (rect_mag.adjusted(-2, -2, 2, 2).contains(pt_pk)) {
+                            p.setPen(QPen(QColor(Theme::ACCENT_ARROW), 1.8));
+                            p.setBrush(QColor(Theme::ACCENT_ARROW));
+                            p.drawEllipse(pt_pk, 4.2, 4.2);
+                            drawBoundedBadge(p, rect_mag, pt_pk,
+                                QString("Mr=%1 dB @ %2").arg(QString::fromStdString(PRECISION.fmt(r.mr_db)))
+                                                        .arg(QString::fromStdString(PRECISION.fmt(r.w_peak))),
+                                QColor(Theme::ACCENT_ARROW), -10.0);
+                        }
                     }
                 }
             }
@@ -1542,30 +2091,40 @@ protected:
 
         // -------------------- INTERACTIVE FREQUENCY CURSOR --------------------
         double l_cur = std::log10(r.cursor_w);
-        if (l_cur >= l_min - 1e-6 && l_cur <= l_max + 1e-6) {
-            QPointF cm = toMagPx(r.cursor_w, r.cursor_mag_db);
-            QPointF cp = toPhPx(r.cursor_w, r.cursor_phase_deg);
-            p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.0, Qt::DashLine));
-            p.drawLine(QPointF(cm.x(), rect_mag.top()), QPointF(cm.x(), rect_ph.bottom()));
+        bool cur_in_mag = (l_cur >= mag_lmin - 1e-6 && l_cur <= mag_lmax + 1e-6);
+        bool cur_in_ph  = (l_cur >= ph_lmin  - 1e-6 && l_cur <= ph_lmax  + 1e-6);
+        QPointF cm = toMagPx(r.cursor_w, r.cursor_mag_db);
+        QPointF cp = toPhPx(r.cursor_w, r.cursor_phase_deg);
 
-            if (rect_mag.contains(cm)) {
-                p.setBrush(QColor(Theme::BG_PLOT));
-                p.setPen(QPen(QColor(Theme::ACCENT_ZERO), 2.2));
-                p.drawEllipse(cm, 5.0, 5.0);
-                drawBoundedBadge(p, rect_mag, cm,
-                    QString("ω=%1 r/s | %2 dB")
+        p.setPen(QPen(QColor(Theme::ACCENT_PID), 1.0, Qt::DashLine));
+        if (same_x && cur_in_mag) {
+            p.drawLine(QPointF(cm.x(), rect_mag.top()), QPointF(cm.x(), rect_ph.bottom()));
+        } else {
+            if (cur_in_mag) p.drawLine(QPointF(cm.x(), rect_mag.top()), QPointF(cm.x(), rect_mag.bottom()));
+            if (cur_in_ph)  p.drawLine(QPointF(cp.x(), rect_ph.top()),  QPointF(cp.x(), rect_ph.bottom()));
+        }
+
+        if (cur_in_mag && rect_mag.contains(cm)) {
+            p.setBrush(QColor(Theme::BG_PLOT));
+            p.setPen(QPen(QColor(Theme::ACCENT_ZERO), 2.2));
+            p.drawEllipse(cm, 5.0, 5.0);
+            drawBoundedBadge(p, rect_mag, cm,
+                QString("ω=%1 r/s | %2 dB")
+                    .arg(QString::fromStdString(PRECISION.fmt(r.cursor_w)))
+                    .arg(QString::fromStdString(PRECISION.fmt(r.cursor_mag_db))),
+                QColor(Theme::ACCENT_ZERO), -10.0);
+        }
+        if (cur_in_ph && rect_ph.contains(cp)) {
+            p.setBrush(QColor(Theme::BG_PLOT));
+            p.setPen(QPen(QColor(Theme::ACCENT_LOCUS), 2.2));
+            p.drawEllipse(cp, 5.0, 5.0);
+            drawBoundedBadge(p, rect_ph, cp,
+                same_x
+                    ? QString("∠=%1°").arg(QString::fromStdString(PRECISION.fmt(r.cursor_phase_deg)))
+                    : QString("ω=%1 r/s | ∠=%2°")
                         .arg(QString::fromStdString(PRECISION.fmt(r.cursor_w)))
-                        .arg(QString::fromStdString(PRECISION.fmt(r.cursor_mag_db))),
-                    QColor(Theme::ACCENT_ZERO), -10.0);
-            }
-            if (rect_ph.contains(cp)) {
-                p.setBrush(QColor(Theme::BG_PLOT));
-                p.setPen(QPen(QColor(Theme::ACCENT_LOCUS), 2.2));
-                p.drawEllipse(cp, 5.0, 5.0);
-                drawBoundedBadge(p, rect_ph, cp,
-                    QString("∠=%1°").arg(QString::fromStdString(PRECISION.fmt(r.cursor_phase_deg))),
-                    QColor(Theme::ACCENT_LOCUS), -10.0);
-            }
+                        .arg(QString::fromStdString(PRECISION.fmt(r.cursor_phase_deg))),
+                QColor(Theme::ACCENT_LOCUS), -10.0);
         }
     }
 
@@ -1820,74 +2379,183 @@ protected:
     }
 
     void mousePressEvent(QMouseEvent* e) override {
-        press_px   = e->pos();
-        pan_start  = e->pos();
-        drag_moved = false;
+        pan_start        = e->pos();
+        panning          = false;
+        scrubbing_cursor = false;
 
-        if (!nyquist_mode && e->button() == Qt::LeftButton) {
-            updateFreqFromBodePx(e->pos().x(), true);
-        } else if (nyquist_mode && (e->button() == Qt::LeftButton || e->button() == Qt::RightButton)) {
-            ensureNyquistUserBounds();
-            panning = true;
-        } else if (!nyquist_mode && e->button() == Qt::RightButton) {
-            ensureBodeUserBounds();
-            panning = true;
+        if (!nyquist_mode) {
+            refreshAutoBodeViewDefaults();
+            active_bode_pane       = paneAt(e->position());
+            last_hovered_bode_pane = active_bode_pane;
+
+            if (isPanGestureEvent(e)) {
+                active_bode_pane->ensureBoth();
+                if (link_bode_w) {
+                    BodePaneView* sibling = (active_bode_pane == &mag_view) ? &phase_view : &mag_view;
+                    sibling->lw_min = active_bode_pane->lw_min;
+                    sibling->lw_max = active_bode_pane->lw_max;
+                    sibling->user_x = true;
+                }
+                panning = true;
+                setCursor(Qt::ClosedHandCursor);
+            } else if (e->button() == Qt::LeftButton) {
+                scrubbing_cursor = true;
+                updateFreqFromBodePx(e->position().x(), active_bode_pane, true);
+            }
+        } else {
+            if (isPanGestureEvent(e)) {
+                ensureNyquistUserBounds();
+                panning = true;
+                setCursor(Qt::ClosedHandCursor);
+            } else if (e->button() == Qt::LeftButton) {
+                scrubbing_cursor = true;
+                updateFreqFromNyquistPx(e->pos());
+            }
         }
     }
 
     void mouseMoveEvent(QMouseEvent* e) override {
-        if ((e->pos() - press_px).manhattanLength() > 4) {
-            drag_moved = true;
-            if (panning) setCursor(Qt::ClosedHandCursor);
+        if (!nyquist_mode && !panning && !scrubbing_cursor) {
+            BodePaneView* hov = paneAt(e->position());
+            if (hov != last_hovered_bode_pane) {
+                last_hovered_bode_pane = hov;
+                update();
+            }
         }
 
-        if (!nyquist_mode && (e->buttons() & Qt::LeftButton)) {
-            updateFreqFromBodePx(e->pos().x());
-        } else if (nyquist_mode && panning && drag_moved) {
-            double dr = -double(e->pos().x() - pan_start.x()) * last_nyq_upp;
-            double di =  double(e->pos().y() - pan_start.y()) * last_nyq_upp;
-            n_min_r += dr; n_max_r += dr;
-            n_min_i += di; n_max_i += di;
-            pan_start = e->pos();
-            update();
-        } else if (!nyquist_mode && panning && drag_moved) {
-            double eh = std::max(40.0, height() - 76.0);
-            double dy_frac = double(e->pos().y() - pan_start.y()) / (0.5 * eh);
-            double d_db = dy_frac * (b_db_max - b_db_min);
-            double d_ph = dy_frac * (b_ph_max - b_ph_min);
-            b_db_min += d_db; b_db_max += d_db;
-            b_ph_min += d_ph; b_ph_max += d_ph;
-            pan_start = e->pos();
-            update();
+        if (panning) {
+            if (nyquist_mode) {
+                double dr = -double(e->pos().x() - pan_start.x()) * last_nyq_upp;
+                double di =  double(e->pos().y() - pan_start.y()) * last_nyq_upp;
+                n_min_r += dr; n_max_r += dr;
+                n_min_i += di; n_max_i += di;
+                pan_start = e->pos();
+                update();
+            } else if (active_bode_pane) {
+                QRectF pr = active_bode_pane->last_rect;
+                double pw = std::max(20.0, pr.width());
+                double ph = std::max(20.0, pr.height());
+
+                double span_x = active_bode_pane->lw_max - active_bode_pane->lw_min;
+                double dx_lw = -double(e->pos().x() - pan_start.x()) / pw * span_x;
+                double dy_v  =  double(e->pos().y() - pan_start.y()) / ph * (active_bode_pane->y_max - active_bode_pane->y_min);
+
+                double new_lmin = std::clamp(active_bode_pane->lw_min + dx_lw, -12.0, 12.0 - span_x);
+                active_bode_pane->lw_min = new_lmin;
+                active_bode_pane->lw_max = new_lmin + span_x;
+                active_bode_pane->y_min += dy_v;
+                active_bode_pane->y_max += dy_v;
+
+                if (link_bode_w) {
+                    BodePaneView* sibling = (active_bode_pane == &mag_view) ? &phase_view : &mag_view;
+                    sibling->lw_min = active_bode_pane->lw_min;
+                    sibling->lw_max = active_bode_pane->lw_max;
+                    sibling->user_x = true;
+                }
+                pan_start = e->pos();
+                notifyViewportFrequencySpanIfNeeded();
+                update();
+            }
+            return;
+        }
+
+        if (scrubbing_cursor && (e->buttons() & Qt::LeftButton)) {
+            if (!nyquist_mode) {
+                BodePaneView* pv = active_bode_pane ? active_bode_pane : paneAt(e->position());
+                bool snap_ok = !(e->modifiers() & Qt::ShiftModifier);
+                updateFreqFromBodePx(e->position().x(), pv, snap_ok);
+            } else {
+                updateFreqFromNyquistPx(e->pos());
+            }
         }
     }
 
-    void mouseReleaseEvent(QMouseEvent* e) override {
-        if (nyquist_mode && e->button() == Qt::LeftButton && !drag_moved) {
-            // Stationary left-click on Nyquist Polar snaps cursor ω to nearest point on contour!
-            updateFreqFromNyquistPx(e->pos());
-        }
-        panning = false;
+    void mouseReleaseEvent(QMouseEvent*) override {
+        panning          = false;
+        scrubbing_cursor = false;
+        active_bode_pane = nullptr;
         setCursor(Qt::CrossCursor);
     }
 
+    void mouseDoubleClickEvent(QMouseEvent* e) override {
+        if (e->button() != Qt::LeftButton || (e->modifiers() & Qt::ControlModifier)) return;
+        if (nyquist_mode) {
+            resetView();
+        } else {
+            // Double-click resets the double-clicked subplot (and full view if Link ω is on)
+            BodePaneView* pv = paneAt(e->position());
+            pv->reset();
+            if (link_bode_w) {
+                BodePaneView* sibling = (pv == &mag_view) ? &phase_view : &mag_view;
+                sibling->user_x = false;
+                if (!mag_view.user_y && !phase_view.user_y && onResetViewRequested) {
+                    onResetViewRequested();
+                }
+            }
+            update();
+        }
+    }
+
     void wheelEvent(QWheelEvent* e) override {
-        double factor = (e->angleDelta().y() > 0) ? 0.82 : 1.22;
-        zoomKeyboard(factor < 1.0);
+        double dy = !e->pixelDelta().isNull() ? (e->pixelDelta().y() * 1.5) : double(e->angleDelta().y());
+        if (std::abs(dy) < 1e-6) return;
+        double factor = std::pow(0.82, dy / 120.0);
+
+        if (nyquist_mode) {
+            ensureNyquistUserBounds();
+            double pad = 26.0;
+            double ew = std::max(20.0, width() - 2.0 * pad);
+            double eh = std::max(20.0, height() - 2.0 * pad);
+            double fx = std::clamp((e->position().x() - pad) / ew, 0.0, 1.0);
+            double fy = std::clamp((e->position().y() - pad) / eh, 0.0, 1.0);
+
+            double cur_r = last_nyq_r0 + fx * (last_nyq_r1 - last_nyq_r0);
+            double cur_i = last_nyq_i1 - fy * (last_nyq_i1 - last_nyq_i0);
+            double new_span_r = std::clamp((last_nyq_r1 - last_nyq_r0) * factor, 2e-3, 2e5);
+            double new_span_i = std::clamp((last_nyq_i1 - last_nyq_i0) * factor, 2e-3, 2e5);
+
+            n_min_r = cur_r - fx * new_span_r;
+            n_max_r = n_min_r + new_span_r;
+            n_max_i = cur_i + fy * new_span_i;
+            n_min_i = n_max_i - new_span_i;
+            update();
+            return;
+        }
+
+        refreshAutoBodeViewDefaults();
+        BodePaneView* pv = paneAt(e->position());
+        last_hovered_bode_pane = pv;
+        QRectF pr = pv->last_rect;
+        double fx = pr.width()  > 1.0 ? std::clamp((e->position().x() - pr.left()) / pr.width(),  0.0, 1.0) : 0.5;
+        double fy = pr.height() > 1.0 ? std::clamp((e->position().y() - pr.top())  / pr.height(), 0.0, 1.0) : 0.5;
+
+        Qt::KeyboardModifiers mods = e->modifiers();
+        bool shift_only = (mods & Qt::ShiftModifier)   && !(mods & Qt::ControlModifier);
+        bool ctrl_only  = (mods & Qt::ControlModifier) && !(mods & Qt::ShiftModifier);
+        bool zoom_x = !shift_only; // Shift + Wheel -> Vertical-only (dB or deg) zoom
+        bool zoom_y = !ctrl_only;  // Ctrl  + Wheel -> Horizontal-only (ω) zoom
+
+        zoomBodePaneAround(pv, fx, fy, factor, zoom_x, zoom_y);
+        notifyViewportFrequencySpanIfNeeded();
+        update();
     }
 
 private:
     double last_nyq_upp = 0.01;
     double last_nyq_r0 = -2.5, last_nyq_r1 = 2.5, last_nyq_i0 = -2.5, last_nyq_i1 = 2.5;
 
-    void updateFreqFromBodePx(double px, bool allow_snap = false) {
+    void updateFreqFromBodePx(double px, const BodePaneView* pv, bool allow_snap = false) {
         if (!freq_res.has_value() || freq_res->w.empty()) return;
+        refreshAutoBodeViewDefaults();
         const auto& r = freq_res.value();
-        double pad_l = 62.0, pad_r = 22.0;
-        double ew = std::max(20.0, width() - pad_l - pad_r);
-        double frac = std::clamp((px - pad_l) / ew, 0.0, 1.0);
-        double l_min = std::log10(r.w.front());
-        double l_max = std::log10(r.w.back());
+        const BodePaneView& view = pv ? *pv : mag_view;
+
+        double left = view.last_rect.isValid() ? view.last_rect.left()  : 62.0;
+        double ew   = view.last_rect.isValid() ? std::max(20.0, view.last_rect.width()) : std::max(20.0, width() - 84.0);
+        double frac = std::clamp((px - left) / ew, 0.0, 1.0);
+
+        double l_min = view.curLwMin();
+        double l_max = view.curLwMax();
         double w_sel = std::pow(10.0, l_min + frac * (l_max - l_min));
 
         if (allow_snap && show_margins && (l_max > l_min)) {
@@ -1899,10 +2567,10 @@ private:
                 if (r.w_bw.has_value()) snaps.push_back(r.w_bw.value());
                 if (r.w_peak > 0.0) snaps.push_back(r.w_peak);
             }
-            double best_dx = 8.5;
+            double best_dx = 8.0;
             for (double ws : snaps) {
                 if (ws <= 0.0) continue;
-                double sx = pad_l + (std::log10(ws) - l_min) / (l_max - l_min) * ew;
+                double sx = left + (std::log10(ws) - l_min) / (l_max - l_min) * ew;
                 if (std::abs(sx - px) < best_dx) {
                     best_dx = std::abs(sx - px);
                     w_sel = ws;

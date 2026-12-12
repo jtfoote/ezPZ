@@ -17,7 +17,17 @@ public:
     QCheckBox* include_pid_chk;
     QLineEdit *w_min_edit, *w_max_edit, *cursor_w_edit;
 
-    QCheckBox *chk_asymp = nullptr, *chk_mirror = nullptr, *chk_marg = nullptr, *chk_ghost = nullptr;
+    // Target Gain (dB) / Phase (deg) Cursor Finder controls
+    QComboBox* cursor_search_combo = nullptr;
+    QLineEdit* cursor_search_edit = nullptr;
+    QPushButton* cursor_search_btn = nullptr;
+    QLabel* cursor_search_status = nullptr;
+    std::vector<double> cursor_search_matches_;
+    int cursor_search_idx_ = -1;
+    int last_search_mode_ = -1;
+    QString last_search_text_;
+
+    QCheckBox *chk_asymp = nullptr, *chk_mirror = nullptr, *chk_marg = nullptr, *chk_ghost = nullptr, *chk_link_w = nullptr;
 
     QFrame* margin_banner;
     QLabel *banner_title, *banner_right, *banner_sub;
@@ -42,6 +52,8 @@ public:
     double loop_k_s_    = 1.0; // separate multiplier in Gain K box (default 1)
     double num_scale_z_ = 1.0;
     double loop_k_z_    = 1.0;
+    double base_wmin_exp_ = -2.0; // User's baseline sweep window restored on Fit View
+    double base_wmax_exp_ =  2.0;
 
     explicit FrequencyResponseTab(SharedSystemModel* m, QWidget* parent = nullptr)
         : QWidget(parent), model(m)
@@ -122,7 +134,7 @@ public:
         poly_l->addWidget(tf_math_w);
         left_v->addWidget(poly_card);
 
-        // 2. Frequency Sweep & Loop Mode Configuration Card
+        // 2. Frequency Sweep, Loop Mode & Target Gain/Phase Cursor Finder Card
         auto* sys_card = makeCard();
         auto* sl = new QVBoxLayout(sys_card);
         sl->setContentsMargins(10, 6, 10, 6);
@@ -162,6 +174,26 @@ public:
         addW(1, "Max log10(ω)", w_max_edit);
         addW(2, "Cursor ω (rad/s)", cursor_w_edit);
         sl->addLayout(w_grid);
+
+        auto* find_row = new QHBoxLayout();
+        find_row->setSpacing(5);
+        cursor_search_combo = new QComboBox();
+        cursor_search_combo->addItems({"Find ω @ Gain (dB):", "Find ω @ Phase (°):"});
+        cursor_search_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
+                                           .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        cursor_search_edit = makeDarkEntry("0.0", 54);
+        cursor_search_edit->setToolTip("Enter target Gain (dB) or Phase (deg) and press Enter / Go to move cursor ω (press again to cycle multiple crossings)");
+        cursor_search_btn = makeActionBtn("Go ➔", Theme::ACCENT_ZERO);
+        cursor_search_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        cursor_search_status = new QLabel("");
+        cursor_search_status->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+
+        find_row->addWidget(cursor_search_combo);
+        find_row->addWidget(cursor_search_edit, 1);
+        find_row->addWidget(cursor_search_btn);
+        find_row->addWidget(cursor_search_status);
+        sl->addLayout(find_row);
+
         left_v->addWidget(sys_card);
 
         // 3. Stability Margins, Bandwidth, 2nd-Order Transient Bridge & Error Constants Card
@@ -299,15 +331,17 @@ public:
 
         left_v->addStretch(1);
 
-        // Right Plot Panel (Bode / Nyquist Switcher + Asymptotes, Mirror, Margin & Ghost Toggles)
+        // Right Plot Panel (Bode / Nyquist Switcher + Asymptotes, Mirror, Margin, Ghost & Link ω Toggles)
         auto* right_card = makeCard();
         auto* rl = new QVBoxLayout(right_card);
 
         auto* plot_top_row = new QHBoxLayout();
         plot_top_row->setContentsMargins(0, 0, 0, 0);
         auto* pt = new QLabel("Frequency-Domain Bode & Nyquist");
+        pt->setToolTip("Left-Click/Drag: Sweep ω Cursor • Middle-Drag or Ctrl+Left-Drag: Pan Mag or Phase independently • Scroll: Zoom (Shift+Scroll: Y-only, Ctrl+Scroll: ω-only) • Double-Click: Reset Pane");
         pt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
         auto* fit_b = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
+        fit_b->setToolTip("Reset Magnitude, Phase, and Nyquist viewports to default bounds");
         fit_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         plot_top_row->addWidget(pt);
         plot_top_row->addStretch();
@@ -324,11 +358,14 @@ public:
         chk_mirror = new QCheckBox("ω < 0 Mirror");     chk_mirror->setChecked(true); chk_mirror->setVisible(false);
         chk_marg   = new QCheckBox("GM/PM & BW");       chk_marg->setChecked(true);
         chk_ghost  = new QCheckBox("👻 Ghost Uncomp."); chk_ghost->setChecked(true);
+        chk_link_w = new QCheckBox("🔗 Link ω");        chk_link_w->setChecked(true);
+        chk_link_w->setToolTip("Keep horizontal frequency axis (ω) aligned between Magnitude and Phase while panning/zooming vertical ranges independently");
 
         chk_asymp->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::ACCENT_OPEN));
         chk_mirror->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::ACCENT_ASYMP));
         chk_marg->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::ACCENT_PID));
         chk_ghost->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::TEXT_SECONDARY));
+        chk_link_w->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::ACCENT_ZERO));
 
         auto* chk_flow = new FlowLayout(nullptr, 0, 10, 4);
         chk_flow->addWidget(rb_bode);
@@ -337,6 +374,7 @@ public:
         chk_flow->addWidget(chk_mirror);
         chk_flow->addWidget(chk_marg);
         chk_flow->addWidget(chk_ghost);
+        chk_flow->addWidget(chk_link_w);
         rl->addLayout(chk_flow);
 
         canvas = new BodeNyquistCanvas();
@@ -411,13 +449,41 @@ public:
 
         connect(domain_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
             if (updating_ui) return;
+            cursor_search_matches_.clear();
+            canvas->resetView();
             loadFromModel();
         });
-        connect(include_pid_chk, &QCheckBox::toggled, this, [this](bool) { evaluateCurrent(false); });
-        for (auto* ed : {w_min_edit, w_max_edit, cursor_w_edit}) {
-            connect(ed, &QLineEdit::editingFinished, this, [this]() { evaluateCurrent(false); });
-            connect(ed, &QLineEdit::returnPressed,   this, [this]() { evaluateCurrent(false); });
-        }
+        connect(include_pid_chk, &QCheckBox::toggled, this, [this](bool) {
+            cursor_search_matches_.clear();
+            evaluateCurrent(false);
+        });
+
+        auto applySweepBounds = [this]() {
+            if (updating_ui) return;
+            base_wmin_exp_ = parseNumericInput(w_min_edit->text().toStdString(), -2.0);
+            base_wmax_exp_ = parseNumericInput(w_max_edit->text().toStdString(),  2.0);
+            if (base_wmax_exp_ <= base_wmin_exp_) base_wmax_exp_ = base_wmin_exp_ + 2.0;
+            canvas->notifySweepRangeEdited();
+            evaluateCurrent(false);
+        };
+        connect(w_min_edit, &QLineEdit::editingFinished, this, applySweepBounds);
+        connect(w_min_edit, &QLineEdit::returnPressed,   this, applySweepBounds);
+        connect(w_max_edit, &QLineEdit::editingFinished, this, applySweepBounds);
+        connect(w_max_edit, &QLineEdit::returnPressed,   this, applySweepBounds);
+
+        connect(cursor_w_edit, &QLineEdit::editingFinished, this, [this]() { evaluateCurrent(false); });
+        connect(cursor_w_edit, &QLineEdit::returnPressed,   this, [this]() { evaluateCurrent(false); });
+
+        // Target Gain / Phase Cursor Finder Connections
+        connect(cursor_search_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+            cursor_search_matches_.clear();
+            cursor_search_idx_ = -1;
+            cursor_search_btn->setText("Go ➔");
+            cursor_search_status->setText("");
+            cursor_search_edit->setText(idx == 0 ? "0.0" : "-135.0");
+        });
+        connect(cursor_search_btn,  &QPushButton::clicked,     this, &FrequencyResponseTab::jumpCursorToTargetValue);
+        connect(cursor_search_edit, &QLineEdit::returnPressed, this, &FrequencyResponseTab::jumpCursorToTargetValue);
 
         // Card 4 Connections: Bode Gain K Synthesizer & Paper-Plot Estimator
         connect(design_mode_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
@@ -455,6 +521,7 @@ public:
             canvas->nyquist_mode = !is_bode;
             bool is_z = (domain_combo->currentIndex() == 2);
             chk_asymp->setVisible(is_bode && !is_z);
+            chk_link_w->setVisible(is_bode);
             chk_mirror->setVisible(!is_bode);
             canvas->update();
         });
@@ -462,6 +529,10 @@ public:
         connect(chk_mirror, &QCheckBox::toggled, this, [this](bool v) { canvas->show_mirror_nyquist = v; canvas->update(); });
         connect(chk_marg,   &QCheckBox::toggled, this, [this](bool v) { canvas->show_margins = v; canvas->update(); });
         connect(chk_ghost,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_ghost = v; canvas->update(); });
+        connect(chk_link_w, &QCheckBox::toggled, this, [this](bool v) {
+            canvas->link_bode_w = v;
+            canvas->syncLinkedFrequency();
+        });
         connect(fit_b,      &QPushButton::clicked, this, [this]() { canvas->resetView(); });
 
         canvas->onFrequencySelected = [this](double w_sel) {
@@ -469,8 +540,97 @@ public:
             evaluateCurrent(false);
         };
 
+        // Dynamically expand Min/Max log10(ω) & resample as the user pans or zooms so the plot never abruptly stops!
+        canvas->onViewportFrequencyRangeChanged = [this](double req_lmin, double req_lmax) {
+            if (updating_ui || domain_combo->currentIndex() == 2) return;
+            double cur_lo = parseNumericInput(w_min_edit->text().toStdString(), -2.0);
+            double cur_hi = parseNumericInput(w_max_edit->text().toStdString(),  2.0);
+            double new_lo = std::min(cur_lo, std::floor(req_lmin * 4.0) / 4.0);
+            double new_hi = std::max(cur_hi, std::ceil(req_lmax  * 4.0) / 4.0);
+            if (new_lo < cur_lo - 1e-4 || new_hi > cur_hi + 1e-4) {
+                updating_ui = true;
+                w_min_edit->setText(QString::number(new_lo, 'g', 4));
+                w_max_edit->setText(QString::number(new_hi, 'g', 4));
+                updating_ui = false;
+                evaluateCurrent(false);
+            }
+        };
+
+        // Restore user's baseline Min/Max log10(ω) window when Fit View is pressed
+        canvas->onResetViewRequested = [this]() {
+            if (updating_ui || domain_combo->currentIndex() == 2) return;
+            double cur_lo = parseNumericInput(w_min_edit->text().toStdString(), -2.0);
+            double cur_hi = parseNumericInput(w_max_edit->text().toStdString(),  2.0);
+            if (std::abs(cur_lo - base_wmin_exp_) > 1e-4 || std::abs(cur_hi - base_wmax_exp_) > 1e-4) {
+                updating_ui = true;
+                w_min_edit->setText(QString::number(base_wmin_exp_, 'g', 4));
+                w_max_edit->setText(QString::number(base_wmax_exp_, 'g', 4));
+                updating_ui = false;
+                evaluateCurrent(false);
+            }
+        };
+
         updatePlotOnlyEstimator();
         loadFromModel();
+    }
+
+    void jumpCursorToTargetValue() {
+        if (!cursor_search_combo || !cursor_search_edit) return;
+        int s_mode = cursor_search_combo->currentIndex(); // 0 = Gain (dB), 1 = Phase (deg)
+        QString raw_txt = cursor_search_edit->text().trimmed();
+        double target = parseNumericInput(raw_txt.toStdString(), 0.0);
+
+        // Pressing Enter / Go repeatedly with the same target cycles through all matching crossings!
+        if (!cursor_search_matches_.empty() && s_mode == last_search_mode_ && raw_txt == last_search_text_) {
+            cursor_search_idx_ = (cursor_search_idx_ + 1) % static_cast<int>(cursor_search_matches_.size());
+        } else {
+            double wmin_e = parseNumericInput(w_min_edit->text().toStdString(), -2.0);
+            double wmax_e = parseNumericInput(w_max_edit->text().toStdString(),  2.0);
+            if (wmax_e <= wmin_e) wmax_e = wmin_e + 2.0;
+
+            cursor_search_matches_ = FrequencyDomainEngine::findFrequenciesAtTarget(
+                model, domain_combo->currentIndex(), include_pid_chk->isChecked(),
+                (s_mode == 1), target, wmin_e, wmax_e);
+            last_search_mode_ = s_mode;
+            last_search_text_ = raw_txt;
+            cursor_search_idx_ = cursor_search_matches_.empty() ? -1 : 0;
+        }
+
+        if (cursor_search_matches_.empty()) {
+            cursor_search_btn->setText("Go ➔");
+            cursor_search_status->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 9px; font-weight: bold; border:none;").arg(Theme::ACCENT_OPEN));
+            cursor_search_status->setText("No match");
+            return;
+        }
+
+        double w_hit = cursor_search_matches_[cursor_search_idx_];
+        int n_hits = static_cast<int>(cursor_search_matches_.size());
+
+        // Auto-expand Min/Max log10(ω) in continuous modes if the crossing fell outside the sampled sweep
+        if (domain_combo->currentIndex() != 2) {
+            double lw = std::log10(w_hit);
+            double wmin_e = parseNumericInput(w_min_edit->text().toStdString(), -2.0);
+            double wmax_e = parseNumericInput(w_max_edit->text().toStdString(),  2.0);
+            if (lw < wmin_e || lw > wmax_e) {
+                updating_ui = true;
+                if (lw < wmin_e) w_min_edit->setText(QString::number(std::floor(lw) - 1.0, 'g', 4));
+                if (lw > wmax_e) w_max_edit->setText(QString::number(std::ceil(lw)  + 1.0, 'g', 4));
+                updating_ui = false;
+            }
+        }
+
+        cursor_w_edit->setText(QString::number(w_hit, 'g', 6));
+        evaluateCurrent(false);
+        canvas->ensureFrequencyVisible(w_hit);
+
+        cursor_search_status->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 9px; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
+        if (n_hits > 1) {
+            cursor_search_btn->setText("Next ➔");
+            cursor_search_status->setText(QString("%1/%2").arg(cursor_search_idx_ + 1).arg(n_hits));
+        } else {
+            cursor_search_btn->setText("Go ➔");
+            cursor_search_status->setText("✔");
+        }
     }
 
     void runBodeGainDesigner() {
@@ -603,10 +763,12 @@ public:
 
     void loadFromModel() {
         updating_ui = true;
+        cursor_search_matches_.clear();
         bool is_z = (domain_combo->currentIndex() == 2);
         w_min_edit->setEnabled(!is_z);
         w_max_edit->setEnabled(!is_z);
         if (chk_asymp) chk_asymp->setVisible(!canvas->nyquist_mode && !is_z);
+        if (chk_link_w) chk_link_w->setVisible(!canvas->nyquist_mode);
         if (bode_tools_card) bode_tools_card->setVisible(!is_z);
 
         if (!is_z) {
@@ -662,12 +824,18 @@ public:
 
     void evaluateCurrent(bool notify = false) {
         if (updating_ui) return;
+        if (notify) {
+            cursor_search_matches_.clear();
+            if (cursor_search_btn) cursor_search_btn->setText("Go ➔");
+            if (cursor_search_status) cursor_search_status->setText("");
+        }
+
         int m_idx = domain_combo->currentIndex();
         bool pid_on = include_pid_chk->isChecked();
         double wmin_e = parseNumericInput(w_min_edit->text().toStdString(), -2.0);
         double wmax_e = parseNumericInput(w_max_edit->text().toStdString(),  2.0);
         if (wmax_e <= wmin_e) wmax_e = wmin_e + 2.0;
-        double cw = std::max(1e-6, parseNumericInput(cursor_w_edit->text().toStdString(), 1.0));
+        double cw = std::max(1e-8, parseNumericInput(cursor_w_edit->text().toStdString(), 1.0));
 
         if (m_idx != 2) {
             tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexS(model, pid_on)));
