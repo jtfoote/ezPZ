@@ -1,7 +1,6 @@
 #pragma once
 #include "BlockDiagramCanvas.h"
 
-
 class BlockDiagramStudioTab : public QWidget {
     Q_OBJECT
 public:
@@ -12,6 +11,7 @@ public:
     std::vector<DiagramEdge> edges;
     std::optional<DiagramSolution> last_sol;
     int id_counter = 20;
+    bool updating_inspector = false;
 
     QLineEdit *lbl_edit, *num_edit, *den_edit;
     MathFormulaWidget *geq_math_w, *ts_math_w;
@@ -87,7 +87,9 @@ public:
         auto* ibar = new FlowLayout(nullptr, 0, 6, 4);
         auto* apply_b = makeActionBtn("Apply Num/Den ↵", Theme::ACCENT_PID);
         auto* flip_b  = makeActionBtn("Flip Wire Sign (±)", Theme::ACCENT_OPEN);
-        ibar->addWidget(apply_b); ibar->addWidget(flip_b);
+        auto* rev_b   = makeActionBtn("Reverse Dir (A⇄B)", Theme::ACCENT_ASYMP);
+        rev_b->setToolTip("Swap source and destination direction of the selected wire");
+        ibar->addWidget(apply_b); ibar->addWidget(flip_b); ibar->addWidget(rev_b);
         il->addLayout(ibar);
         left_l->addWidget(insp_card);
 
@@ -125,97 +127,194 @@ public:
         left_l->addWidget(res_card);
         left_l->addStretch();
 
-        // Right Canvas
+        // Right Canvas with Header Toolbar (Fit View + Export SVG)
         auto* right_card = makeCard();
         auto* right_l = new QVBoxLayout(right_card);
-        auto* ct = new QLabel("Interactive Block Diagram Canvas  (L-Drag: Move • Shift+Click / R-Click A → B: Wire)");
-        ct->setWordWrap(true);
-        ct->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::TEXT_PRIMARY));
-        right_l->addWidget(ct);
+
+        auto* canvas_hdr = new QHBoxLayout();
+        canvas_hdr->setContentsMargins(0, 0, 0, 0);
+        auto* ct = new QLabel("Interactive Block Diagram Canvas");
+        ct->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
+        auto* svg_b = makeActionBtn("Export SVG", Theme::ACCENT_ZERO, Theme::BG_PANEL);
+        svg_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        auto* fit_b = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
+        fit_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        canvas_hdr->addWidget(ct);
+        canvas_hdr->addStretch();
+        canvas_hdr->addWidget(svg_b);
+        canvas_hdr->addWidget(fit_b);
+        right_l->addLayout(canvas_hdr);
+
+        auto* hint_l = new QLabel("(Drag Node: Move • Shift+Click / R-Click A → B: Wire • Scroll / +/-: Zoom • Drag Empty / R-Drag: Pan • Dbl-Click Wire: ±)");
+        hint_l->setWordWrap(true);
+        hint_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
+        right_l->addWidget(hint_l);
 
         canvas = new BlockDiagramCanvas();
         canvas->nodes = &nodes;
         canvas->edges = &edges;
+        attachCanvasZoomShortcuts(this, canvas);
         right_l->addWidget(canvas, 1);
 
         configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
 
         // Connections
-        connect(b_blk, &QPushButton::clicked, this, [this]() {
+        connect(fit_b, &QPushButton::clicked, this, [this]() { canvas->resetView(); });
+        connect(svg_b, &QPushButton::clicked, this, [this]() {
+            exportWidgetToSvg(canvas, "block_diagram.svg", true);
+        });
+
+        auto spawnOffsetPos = [this]() -> QPointF {
+            QPointF c = canvas->viewportCenterWorld();
+            double jitter = ((id_counter % 5) - 2) * 22.0;
+            return QPointF(c.x() + jitter, c.y() - 40.0 + jitter * 0.6);
+        };
+
+        connect(b_blk, &QPushButton::clicked, this, [this, spawnOffsetPos]() {
             ++id_counter;
             std::string id = "G" + std::to_string(id_counter);
-            nodes.push_back({id, "BLOCK", id + "(s)", 320, 120, "1", "s + 2"});
+            QPointF pt = spawnOffsetPos();
+            nodes.push_back({id, "BLOCK", id + "(s)", pt.x(), pt.y(), "1", "s + 2"});
             selectNode(id);
             solveAndRefresh();
         });
-        connect(b_sum, &QPushButton::clicked, this, [this]() {
+        connect(b_sum, &QPushButton::clicked, this, [this, spawnOffsetPos]() {
             ++id_counter;
             std::string id = "S" + std::to_string(id_counter);
-            nodes.push_back({id, "SUM", "Σ", 240, 120});
+            QPointF pt = spawnOffsetPos();
+            nodes.push_back({id, "SUM", "Σ", pt.x(), pt.y()});
             selectNode(id);
             solveAndRefresh();
         });
-        connect(b_br, &QPushButton::clicked, this, [this]() {
+        connect(b_br, &QPushButton::clicked, this, [this, spawnOffsetPos]() {
             ++id_counter;
             std::string id = "B" + std::to_string(id_counter);
-            nodes.push_back({id, "BRANCH", "•", 420, 120});
+            QPointF pt = spawnOffsetPos();
+            nodes.push_back({id, "BRANCH", "•", pt.x(), pt.y()});
             selectNode(id);
             solveAndRefresh();
         });
 
-        auto applyEdits = [this]() {
+        auto applyEdits = [this](bool force_solve = true) {
+            if (updating_inspector) return;
             for (auto& n : nodes) {
                 if (n.id == canvas->selected_node_id) {
-                    n.label = lbl_edit->text().toStdString();
+                    std::string new_lbl = lbl_edit->text().toStdString();
+                    bool changed = (new_lbl != n.label);
+                    n.label = new_lbl;
+
                     if (n.kind == "BLOCK") {
-                        n.num_str = num_edit->text().toStdString();
-                        n.den_str = den_edit->text().toStdString();
+                        try {
+                            std::string norm_num = BlockDiagramAlgebraEngine::validateAndNormalizePoly(
+                                num_edit->text().toStdString(), true);
+                            std::string norm_den = BlockDiagramAlgebraEngine::validateAndNormalizePoly(
+                                den_edit->text().toStdString(), false);
+
+                            if (norm_num != n.num_str || norm_den != n.den_str) changed = true;
+                            n.num_str = norm_num;
+                            n.den_str = norm_den;
+
+                            updating_inspector = true;
+                            num_edit->setText(QString::fromStdString(norm_num));
+                            den_edit->setText(QString::fromStdString(norm_den));
+                            updating_inspector = false;
+                        } catch (const std::exception& ex) {
+                            status_lbl->setStyleSheet("color: #ef4444; font-size: 10px; font-weight: bold; border:none;");
+                            status_lbl->setText(QString("⚠ Polynomial error: %1").arg(ex.what()));
+                            canvas->update();
+                            return;
+                        }
                     }
+                    if (!force_solve && !changed) return;
                     break;
                 }
             }
             solveAndRefresh();
         };
-        connect(apply_b, &QPushButton::clicked, this, applyEdits);
-        connect(num_edit, &QLineEdit::returnPressed, this, applyEdits);
-        connect(den_edit, &QLineEdit::returnPressed, this, applyEdits);
+        connect(apply_b,  &QPushButton::clicked,       this, [applyEdits]() { applyEdits(true); });
+        connect(lbl_edit, &QLineEdit::returnPressed,   this, [applyEdits]() { applyEdits(true); });
+        connect(num_edit, &QLineEdit::returnPressed,   this, [applyEdits]() { applyEdits(true); });
+        connect(den_edit, &QLineEdit::returnPressed,   this, [applyEdits]() { applyEdits(true); });
+        connect(lbl_edit, &QLineEdit::editingFinished, this, [applyEdits]() { applyEdits(false); });
+        connect(num_edit, &QLineEdit::editingFinished, this, [applyEdits]() { applyEdits(false); });
+        connect(den_edit, &QLineEdit::editingFinished, this, [applyEdits]() { applyEdits(false); });
 
         connect(flip_b, &QPushButton::clicked, this, [this]() {
             for (auto& e : edges) {
-                if (e.id == canvas->selected_edge_id) { e.sign = -e.sign; break; }
+                if (e.id == canvas->selected_edge_id) {
+                    e.sign = -e.sign;
+                    break;
+                }
             }
             solveAndRefresh();
         });
 
-        connect(del_btn, &QPushButton::clicked, this, [this]() {
+        connect(rev_b, &QPushButton::clicked, this, [this]() {
+            for (auto& e : edges) {
+                if (e.id == canvas->selected_edge_id) {
+                    std::string s_kind, d_kind;
+                    for (const auto& n : nodes) {
+                        if (n.id == e.src_id) s_kind = n.kind;
+                        if (n.id == e.dst_id) d_kind = n.kind;
+                    }
+                    if (s_kind == "INPUT" || d_kind == "OUTPUT") {
+                        status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
+                        status_lbl->setText("⚠ Cannot reverse wire into INPUT R(s) or out of OUTPUT Y(s).");
+                        return;
+                    }
+                    std::swap(e.src_id, e.dst_id);
+                    break;
+                }
+            }
+            solveAndRefresh();
+        });
+
+        auto deleteSelected = [this]() {
             if (!canvas->selected_edge_id.empty()) {
-                edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const DiagramEdge& e) { return e.id == canvas->selected_edge_id; }), edges.end());
+                edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const DiagramEdge& e) {
+                    return e.id == canvas->selected_edge_id;
+                }), edges.end());
                 canvas->selected_edge_id.clear();
                 solveAndRefresh();
             } else if (!canvas->selected_node_id.empty()) {
                 std::string nid = canvas->selected_node_id;
                 if (nid == "R" || nid == "Y") return;
-                nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&](const DiagramNode& n) { return n.id == nid; }), nodes.end());
-                edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const DiagramEdge& e) { return e.src_id == nid || e.dst_id == nid; }), edges.end());
+                nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [&](const DiagramNode& n) {
+                    return n.id == nid;
+                }), nodes.end());
+                edges.erase(std::remove_if(edges.begin(), edges.end(), [&](const DiagramEdge& e) {
+                    return e.src_id == nid || e.dst_id == nid;
+                }), edges.end());
                 canvas->selected_node_id.clear();
                 solveAndRefresh();
             }
-        });
+        };
+        connect(del_btn, &QPushButton::clicked, this, deleteSelected);
+
+        for (auto key : {Qt::Key_Delete, Qt::Key_Backspace}) {
+            auto* s = new QShortcut(QKeySequence(key), this);
+            connect(s, &QShortcut::activated, this, [deleteSelected]() {
+                if (!isUserTypingInField()) deleteSelected();
+            });
+        }
 
         connect(push_g_btn, &QPushButton::clicked, this, [this]() {
             if (last_sol.has_value() && onManualPush) {
                 onManualPush(last_sol->poles_G, last_sol->zeros_G, last_sol->gain_G);
+                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
                 status_lbl->setText("✔ Exported Equivalent Open-Loop G_eq(s) to Tabs 1–6!");
             }
         });
         connect(push_t_btn, &QPushButton::clicked, this, [this]() {
             if (last_sol.has_value() && onManualPush) {
                 onManualPush(last_sol->poles_T, last_sol->zeros_T, last_sol->gain_T);
+                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
                 status_lbl->setText("✔ Exported Closed-Loop T(s) to Tabs 1–6!");
             }
         });
 
         canvas->onNodeSelected = [this](const std::string& nid) { selectNode(nid); };
+        canvas->onEdgeSelected = [this](const std::string& eid) { selectEdge(eid); };
         canvas->onTopologyModified = [this]() { solveAndRefresh(); };
 
         loadTemplate("cascade");
@@ -223,11 +322,38 @@ public:
 
     void selectNode(const std::string& nid) {
         canvas->selected_node_id = nid;
+        canvas->selected_edge_id.clear();
+        updating_inspector = true;
         for (const auto& n : nodes) {
             if (n.id == nid) {
                 lbl_edit->setText(QString::fromStdString(n.label));
                 num_edit->setText(QString::fromStdString(n.num_str));
                 den_edit->setText(QString::fromStdString(n.den_str));
+                bool is_blk = (n.kind == "BLOCK");
+                num_edit->setEnabled(is_blk);
+                den_edit->setEnabled(is_blk);
+                break;
+            }
+        }
+        updating_inspector = false;
+        canvas->update();
+    }
+
+    void selectEdge(const std::string& eid) {
+        canvas->selected_edge_id = eid;
+        canvas->selected_node_id.clear();
+        for (const auto& e : edges) {
+            if (e.id == eid) {
+                std::string s_lbl = e.src_id, d_lbl = e.dst_id;
+                for (const auto& n : nodes) {
+                    if (n.id == e.src_id) s_lbl = n.label;
+                    if (n.id == e.dst_id) d_lbl = n.label;
+                }
+                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_OPEN));
+                status_lbl->setText(QString("Selected Wire:  %1  →  %2   [Sign: %3]  (Dbl-Click wire to flip ±, or click Reverse Dir A⇄B)")
+                    .arg(QString::fromStdString(s_lbl))
+                    .arg(QString::fromStdString(d_lbl))
+                    .arg(e.sign >= 0 ? "+" : "−"));
                 break;
             }
         }
@@ -282,6 +408,7 @@ public:
                 {"E4", "G2", "B1", +1}, {"E5", "B1", "Y", +1}, {"E6", "B1", "H1", +1}, {"E7", "H1", "S1", -1}
             };
         }
+        canvas->resetView();
         selectNode("G1");
         solveAndRefresh();
     }
@@ -306,6 +433,14 @@ public:
                 .arg(QString::fromStdString(PRECISION.fmt(sol.gain_T)))
                 .arg(QString::fromStdString(fmtVec(sol.poles_T)))
                 .arg(QString::fromStdString(fmtVec(sol.zeros_T))));
+
+            if (!sol.warning_msg.empty()) {
+                status_lbl->setStyleSheet("color: #fb923c; font-size: 10px; font-weight: bold; border:none;");
+                status_lbl->setText(QString::fromStdString("⚠ " + sol.warning_msg));
+            } else if (canvas->selected_edge_id.empty()) {
+                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
+                status_lbl->setText("Isolated Workspace: Changes here do NOT overwrite Tabs 1–6 until you click Export.");
+            }
 
             bool has_sym_k = BlockDiagramAlgebraEngine::containsSymbolK(*canvas->nodes);
 
@@ -339,4 +474,3 @@ public:
         canvas->update();
     }
 };
-
