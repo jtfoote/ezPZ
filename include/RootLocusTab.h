@@ -152,9 +152,10 @@ public:
         chk_tp_spec   = new QCheckBox("Tp (s):");
         chk_tp_spec->setStyleSheet("color: #f472b6; font-weight: bold; font-size: 10px;");
         edit_tp_spec  = makeDarkEntry("1.0", 48);
-        chk_zeta_spec = new QCheckBox("ζ Ray:");
+        chk_zeta_spec = new QCheckBox("ζ / %OS:");
         chk_zeta_spec->setStyleSheet("color: #facc15; font-weight: bold; font-size: 10px;");
         edit_zeta_spec = makeDarkEntry("0.707", 48);
+        edit_zeta_spec->setToolTip("Enter damping ratio ζ (0..1) OR percent overshoot ending with % (e.g. 25%)");
 
         sp_grid->addWidget(chk_ts_spec,   0, 0); sp_grid->addWidget(edit_ts_spec,   0, 1);
         sp_grid->addWidget(chk_tp_spec,   0, 2); sp_grid->addWidget(edit_tp_spec,   0, 3);
@@ -610,6 +611,11 @@ public:
                     if (chk_ghost_rl) chk_ghost_rl->setChecked(false);
                     updating_ui = false;
                     evaluateCurrent(true);
+                },
+                // 3. On Load Identified Plant G(s) from Plot:
+                [this]() {
+                    loadFromModel();
+                    evaluateCurrent(true);
                 }
             );
             dlg->setAttribute(Qt::WA_DeleteOnClose);
@@ -829,8 +835,24 @@ public:
         } else if (ev.at_zero) {
             banner_sub->setText("Open-loop zero — Root Locus branch endpoint (K → ∞)");
         } else if (on_rl) {
-            banner_sub->setText(QString("Angle condition ∠G(s)H(s) = ±180°(2k+1) satisfied — Closed-loop pole at s for K = %1")
-                .arg(QString::fromStdString(PRECISION.fmt(ev.rl_gain_k))));
+            QString est_tail;
+            if (tp.real() < -1e-6) {
+                double wn_tp = std::abs(tp);
+                double z_tp  = std::clamp(-tp.real() / std::max(wn_tp, 1e-9), 0.0, 1.0);
+                double ts_tp = 4.0 / (-tp.real());
+                QString tp_s = (std::abs(tp.imag()) > 1e-5)
+                    ? (QString::fromStdString(PRECISION.fmt(PI / std::abs(tp.imag()))) + "s")
+                    : "∞";
+                est_tail = QString("  •  2nd-Ord: ζ=%1 (%OS=%2%), Ts=%3s, Tp=%4")
+                    .arg(QString::fromStdString(PRECISION.fmt(z_tp)))
+                    .arg(QString::fromStdString(PRECISION.fmt(niseOsFromZeta(z_tp))))
+                    .arg(QString::fromStdString(PRECISION.fmt(ts_tp)))
+                    .arg(tp_s);
+            }
+            banner_sub->setText(QString("∠G(s)H(s) = ±180°(2k+1) — CL pole at s for %1 = %2%3")
+                .arg(is_pole_sweep ? "a" : "K")
+                .arg(QString::fromStdString(PRECISION.fmt(ev.rl_gain_k)))
+                .arg(est_tail));
         } else {
             banner_sub->setText(QString("Off by %1° from ±180° (requires %2° compensator phase to place pole at s)")
                 .arg(QString::fromStdString(PRECISION.fmt(std::abs(def))),
@@ -861,7 +883,15 @@ public:
         canvas->show_tp_line   = chk_tp_spec->isChecked();
         canvas->spec_tp        = std::max(1e-4, parseNumericInput(edit_tp_spec->text().toStdString(), 1.0));
         canvas->show_zeta_line = chk_zeta_spec->isChecked();
-        canvas->spec_zeta      = std::clamp(parseNumericInput(edit_zeta_spec->text().toStdString(), 0.7071), 0.0, 1.0);
+        {
+            QString z_raw = edit_zeta_spec->text().trimmed();
+            double z_num = parseNumericInput(z_raw.toStdString(), 0.7071);
+            if (z_raw.contains('%') || z_raw.contains("os", Qt::CaseInsensitive)) {
+                canvas->spec_zeta = std::clamp(niseZetaFromOs(std::clamp(z_num, 0.0, 99.99)), 0.0, 1.0);
+            } else {
+                canvas->spec_zeta = std::clamp(z_num, 0.0, 1.0);
+            }
+        }
 
         // Compute Live Closed-Loop Poles & Zeros
         canvas->show_live_k_poles = chk_live_k->isChecked();

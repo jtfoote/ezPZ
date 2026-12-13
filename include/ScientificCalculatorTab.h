@@ -2,61 +2,6 @@
 #include "DiscreteTimeResponseTab.h"
 
 // =============================================================================
-// Nise Ch. 10 & Ch. 11 Frequency-Response <-> 2nd-Order Transient Helpers
-// =============================================================================
-inline double nisePmFromZeta(double zeta) {
-    if (zeta <= 0.0) return 0.0;
-    double z2 = zeta * zeta;
-    double denom = std::sqrt(std::max(1e-15, -2.0 * z2 + std::sqrt(1.0 + 4.0 * z2 * z2)));
-    return std::atan2(2.0 * zeta, denom) * (180.0 / PI);
-}
-
-inline double niseZetaFromPm(double pm_deg) {
-    // Exact closed-form inverse of Nise Eq. (10.73) for 0 < PM < 90 deg
-    if (pm_deg <= 0.0) return 0.0;
-    if (pm_deg >= 89.999) return 50.0;
-    double rad = pm_deg * (PI / 180.0);
-    return 0.5 * std::sin(rad) / std::sqrt(std::max(1e-12, std::cos(rad)));
-}
-
-inline double niseBwFactorFromZeta(double zeta) {
-    double z = std::max(0.0, zeta);
-    double z2 = z * z;
-    double inner = (1.0 - 2.0 * z2) + std::sqrt(std::max(0.0, 4.0 * z2 * z2 - 4.0 * z2 + 2.0));
-    return std::sqrt(std::max(1e-12, inner));
-}
-
-inline double niseBwFromZetaWn(double zeta, double wn) {
-    return std::max(0.0, wn) * niseBwFactorFromZeta(zeta);
-}
-
-inline double niseWnFromBwZeta(double w_bw, double zeta) {
-    return std::max(0.0, w_bw) / std::max(1e-12, niseBwFactorFromZeta(zeta));
-}
-
-inline double niseTsFromBwZeta(double w_bw, double zeta) {
-    if (w_bw <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
-    return 4.0 / (zeta * niseWnFromBwZeta(w_bw, zeta));
-}
-
-inline double niseTpFromBwZeta(double w_bw, double zeta) {
-    if (w_bw <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
-    double wn = niseWnFromBwZeta(w_bw, std::max(0.0, zeta));
-    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
-}
-
-inline double nisePmFromOs(double os_pct) {
-    return nisePmFromZeta(niseZetaFromOs(os_pct));
-}
-
-inline double niseOsFromPm(double pm_deg) {
-    return niseOsFromZeta(niseZetaFromPm(pm_deg));
-}
-
-inline double niseKFromGmShift(double k_cur, double gm_cur_db, double gm_req_db) {
-    return k_cur * std::pow(10.0, (gm_cur_db - gm_req_db) / 20.0);
-}
-// =============================================================================
 // Engine 4 & Tab 5: Desmos-Style Scientific Calculator (With LaTeX Formula Sidebar)
 // =============================================================================
 struct FormulaFunctionSpec {
@@ -148,7 +93,19 @@ static const std::vector<FormulaFunctionSpec> FORMULA_SHEET_FUNCS = {
     {"bode", "db_to_mag", "db_to_mag(-10.0)", "(val_dB)", "Convert Decibels (dB) to Linear Magnitude",
      "M = 10^{\\mathrm{dB}/20}", "Converts magnitude in dB back to linear ratio.", "Bode Algebra"},
     {"rl_approx", "parallel", "parallel(10, 20, 30 - 40i)", "(Z1, Z2, ...)", "Parallel Equivalent Impedance / Resistance",
-     "Z_{\\mathrm{eq}} = \\left(\\sum_{k=1}^{N} \\frac{1}{Z_k}\\right)^{-1}", "Computes the equivalent parallel resistance or complex impedance of any number of arguments.", "Circuit & Impedance Analysis"}
+     "Z_{\\mathrm{eq}} = \\left(\\sum_{k=1}^{N} \\frac{1}{Z_k}\\right)^{-1}", "Computes the equivalent parallel resistance or complex impedance of any number of arguments.", "Circuit & Impedance Analysis"},
+     {"transient", "step_id", "step_id(0.9375, 1.18, 1.352, 1, 0.2)", "(y_ss, y_peak, Tp [, a1, a0, R0])", "Full Step-Plot System ID (Specs + K, τ)",
+     "c(t) \\Rightarrow \\%OS, e_{\\mathrm{ss}}, \\zeta, \\omega_n, T_s, T_r, K, \\tau", "One-line solver for experimental step plots (Q1): prints all specs & binds OS, SSE, zeta, wn, Ts, Tr, K_id, tau_id.", "Exam Plot ID"},
+    {"bode", "bode_id", "bode_id(13.0, 37.0, 2.6, 36.0, 5.0)", "(GM_dB, PM_deg, w_gc [, dc_dB, K_new])", "Full Open-Loop Bode Plot ID (K-Shift, Ts, e_ss)",
+     "L(j\\omega) \\Rightarrow \\mathrm{GM}', \\zeta, \\omega_n, T_s, K_p, e_{\\mathrm{ss}}", "One-line solver for experimental open-loop Bode plots (Q5): checks stability at K_new, solves Ts from ω_gc, and e_ss from DC dB.", "Exam Plot ID"},
+    {"bode", "wgc_to_wn", "wgc_to_wn(2.6, 0.337)", "(w_gc, zeta)", "Solve ωn from Open-Loop ω_gc & ζ",
+     "\\omega_n = \\frac{\\omega_{gc}}{\\sqrt{\\sqrt{1 + 4\\zeta^4} - 2\\zeta^2}}", "Solves natural frequency ωn from open-loop 0 dB crossover ω_gc and ζ.", "Open-Loop Bode"},
+    {"bode", "solve_Ts_from_pm_wgc", "solve_Ts_from_pm_wgc(37.0, 2.6)", "(PM_deg, w_gc)", "Estimate Ts from Open-Loop PM & ω_gc",
+     "\\phi_M \\Rightarrow \\zeta, \\quad T_s = \\frac{4}{\\zeta \\omega_n}", "Directly estimates 2% settling time Ts from open-loop Phase Margin and ω_gc.", "Open-Loop Bode"},
+    {"bode", "gm_after_k", "gm_after_k(13.0, 5.0)", "(GM_dB, K_mult)", "New Gain Margin (dB) After Gain K",
+     "\\mathrm{GM}_{\\mathrm{new}} = \\mathrm{GM}_{\\mathrm{dB}} - 20\\log_{10}(K)", "Positive = STABLE, Negative = UNSTABLE (assuming open-loop stable).", "Bode Stability"},
+    {"bode", "ess_from_dc_db", "ess_from_dc_db(36.0, 1.0)", "(dc_dB [, M])", "Type-0 Step Error e_ss from Low-ω dB",
+     "K_p = 10^{\\mathrm{dB}/20} \\Rightarrow e_{\\mathrm{ss}} = \\frac{M}{1 + K_p}", "Computes Type-0 static position constant Kp and step steady-state error from Bode low-frequency dB.", "Bode S.S.E."}
 };
 
 struct CalcEvalOutput {
@@ -478,6 +435,72 @@ public:
                 } catch (const std::exception& e) {
                     return {false, {0,0}, "", "", "\\mathrm{poly\\_solver}", e.what()};
                 }
+            }
+        }
+        // Handle step_id(y_ss, y_peak, Tp [, a1, a0, R0]) and bode_id(GM_dB, PM_deg, w_gc [, dc_dB, K_new])
+        if ((s_trim.rfind("step_id(", 0) == 0 || s_trim.rfind("bode_id(", 0) == 0) && s_trim.back() == ')') {
+            bool is_step = (s_trim.rfind("step_id(", 0) == 0);
+            std::string inner = s_trim.substr(8, s_trim.size() - 9);
+            try {
+                Pos = 0; Src = inner + ")";
+                auto s_args = parseArgList();
+                std::vector<double> av;
+                for (const auto& item : s_args) {
+                    if (!item.isConstant()) throw std::runtime_error("Plot ID arguments must be numeric");
+                    av.push_back(item.toConstant().real());
+                }
+                if (is_step) {
+                    if (av.size() < 3) throw std::runtime_error("Usage: step_id(y_ss, y_peak, Tp [, a1, a0, R0])");
+                    double yss = av[0], ypk = av[1], tp = av[2];
+                    double a1  = (av.size() >= 4) ? av[3] : 1.0;
+                    double a0  = (av.size() >= 5) ? av[4] : 0.2;
+                    double r0  = (av.size() >= 6) ? av[5] : 1.0;
+                    double os  = std::max(0.0, ((ypk - yss) / std::max(yss, 1e-12)) * 100.0);
+                    double sse = r0 - yss;
+                    double z   = (os > 0.0) ? niseZetaFromOs(os) : 1.0;
+                    double wn  = PI / (std::max(tp, 1e-9) * std::sqrt(std::max(1e-12, 1.0 - z * z)));
+                    double ts  = 4.0 / std::max(z * wn, 1e-9);
+                    double tr  = niseTrFromZetaWn(std::clamp(z, 0.0, 1.2), wn);
+                    vars["OS"] = os; vars["SSE"] = sse; vars["ess"] = sse;
+                    vars["zeta"] = z; vars["wn"] = wn; vars["Ts"] = ts; vars["Tr"] = tr; vars["Tp"] = tp;
+
+                    std::string out_s = "= %OS=" + PRECISION.fmt(os) + "%, SSE=" + PRECISION.fmt(sse) +
+                        ", ζ=" + PRECISION.fmt(z) + ", ωn=" + PRECISION.fmt(wn) +
+                        ", Ts=" + PRECISION.fmt(ts) + "s, Tr=" + PRECISION.fmt(tr) + "s";
+                    if (av.size() >= 5 && a1 > 1e-9) {
+                        double tau = a1 / std::max(2.0 * z * wn, 1e-9);
+                        double k_p = (std::abs(r0 - yss) > 1e-7 && a0 > 0.0) ? (a0 * yss / (r0 - yss)) : (tau * wn * wn - a0);
+                        vars["K_id"] = k_p; vars["tau_id"] = tau;
+                        out_s += "  |  K=" + PRECISION.fmt(k_p) + ", τ=" + PRECISION.fmt(tau);
+                    }
+                    vars["ans"] = wn;
+                    return {true, {wn, 0.0}, out_s, "", s_trim, ""};
+                } else {
+                    if (av.size() < 3) throw std::runtime_error("Usage: bode_id(GM_dB, PM_deg, w_gc [, dc_dB, K_new])");
+                    double gm = av[0], pm = av[1], wgc = av[2];
+                    double z  = niseZetaFromPm(pm);
+                    double os = niseOsFromZeta(z);
+                    double wn = niseWnFromWgcZeta(wgc, z);
+                    double ts = niseTsFromWgcZeta(wgc, z);
+                    vars["zeta"] = z; vars["OS"] = os; vars["wn"] = wn; vars["Ts"] = ts;
+                    std::string out_s = "= ζ=" + PRECISION.fmt(z) + ", %OS=" + PRECISION.fmt(os) +
+                        "%, ωn=" + PRECISION.fmt(wn) + ", Ts=" + PRECISION.fmt(ts) + "s";
+                    if (av.size() >= 4) {
+                        double kp_s = std::pow(10.0, av[3] / 20.0);
+                        double ess  = 1.0 / (1.0 + kp_s);
+                        vars["Kp_pos"] = kp_s; vars["ess"] = ess;
+                        out_s += "  |  Kp=" + PRECISION.fmt(kp_s) + ", ess=" + PRECISION.fmt(ess);
+                    }
+                    if (av.size() >= 5 && av[4] > 0.0) {
+                        double gm_n = gm - 20.0 * std::log10(av[4]);
+                        out_s += "  |  @K=" + PRECISION.fmt(av[4]) + ": GM'=" + PRECISION.fmt(gm_n, true) +
+                                 "dB (" + (gm_n > 0.0 ? "STABLE" : "UNSTABLE") + ")";
+                    }
+                    vars["ans"] = ts;
+                    return {true, {ts, 0.0}, out_s, "", s_trim, ""};
+                }
+            } catch (const std::exception& e) {
+                return {false, {0,0}, "", "", "\\mathrm{plot\\_id}", e.what()};
             }
         }
 
@@ -914,6 +937,15 @@ private:
         if (fn == "solve_Tp_from_bw" && a.size() >= 2) return Complex(niseTpFromBwZeta(x, a[1].real()), 0.0);
         if (fn == "solve_k_for_gm" && a.size() >= 3) return Complex(niseKFromGmShift(x, a[1].real(), a[2].real()), 0.0);
         if (fn == "db_to_mag" || fn == "mag_from_db") return Complex(std::pow(10.0, x / 20.0), 0.0);
+        if (fn == "wgc_to_wn" && a.size() >= 2) return Complex(niseWnFromWgcZeta(x, a[1].real()), 0.0);
+        if (fn == "solve_Ts_from_pm_wgc" && a.size() >= 2) return Complex(niseTsFromWgcZeta(a[1].real(), niseZetaFromPm(x)), 0.0);
+        if (fn == "solve_Tp_from_pm_wgc" && a.size() >= 2) return Complex(niseTpFromWgcZeta(a[1].real(), niseZetaFromPm(x)), 0.0);
+        if (fn == "gm_after_k" && a.size() >= 2) return Complex(x - 20.0 * std::log10(std::max(a[1].real(), 1e-15)), 0.0);
+        if (fn == "ess_from_dc_db") {
+            double m = (a.size() >= 2) ? a[1].real() : 1.0;
+            return Complex(m / (1.0 + std::pow(10.0, x / 20.0)), 0.0);
+        }
+        if (fn == "step_os_pct" && a.size() >= 2) return Complex(((a[1].real() - x) / std::max(x, 1e-12)) * 100.0, 0.0);
 
         if (fn == "G" && model) return evaluateTransferFunction(model->poles, model->zeros, a[0], model->plant_gain).complex_val;
         if (fn == "K_rl" && model) return Complex(evaluateTransferFunction(model->poles, model->zeros, a[0], 1.0).rl_gain_k, 0.0);
@@ -1094,9 +1126,7 @@ public:
         pad_l->setContentsMargins(12, 10, 12, 10);
         pad_l->setSpacing(8);
 
-        auto* mode_bar = new QHBoxLayout();
-        mode_bar->setContentsMargins(0, 0, 0, 0);
-        mode_bar->setSpacing(5);
+        auto* mode_bar = new FlowLayout(nullptr, 0, 5, 4);
 
         const std::vector<std::pair<std::string, QString>> modes = {
             {"main", "main"},
@@ -1108,35 +1138,35 @@ public:
         for (const auto& [m_id, m_lbl] : modes) {
             auto* b = new QPushButton(m_lbl);
             b->setCursor(Qt::PointingHandCursor);
+            b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
             connect(b, &QPushButton::clicked, this, [this, m_id]() { switchKeypadMode(m_id); });
             mode_bar->addWidget(b);
             mode_btns[m_id] = b;
         }
 
-        mode_bar->addSpacing(8);
-
-        auto* deg_btn = new QPushButton("DEG  |  rad");
+        auto* deg_btn = new QPushButton("DEG | rad");
         deg_btn->setCursor(Qt::PointingHandCursor);
+        deg_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         deg_btn->setStyleSheet(QString(
-            "QPushButton { background-color: %1; color: %2; border: 1px solid %2; border-radius: 2px; padding: 5px 10px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
+            "QPushButton { background-color: %1; color: %2; border: 1px solid %2; border-radius: 2px; padding: 5px 9px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
             "QPushButton:hover { background-color: #143529; }"
         ).arg(Theme::BG_INPUT, Theme::ACCENT_PID));
         mode_bar->addWidget(deg_btn);
 
-        mode_bar->addStretch();
-
         auto* bs_btn = new QPushButton("⌫ Backspace");
         bs_btn->setCursor(Qt::PointingHandCursor);
+        bs_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         bs_btn->setStyleSheet(QString(
-            "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 5px 12px; font-weight: bold; font-size: 11px; }"
+            "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
             "QPushButton:hover { background-color: #2d3b54; }"
         ).arg(Theme::BG_KEY_FN, Theme::TEXT_PRIMARY, Theme::BORDER_BTN));
         mode_bar->addWidget(bs_btn);
 
         auto* enter_btn = new QPushButton("↵ New Line");
         enter_btn->setCursor(Qt::PointingHandCursor);
+        enter_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         enter_btn->setStyleSheet(QString(
-            "QPushButton { background-color: %1; color: #ffffff; border: 1px solid %1; border-radius: 2px; padding: 5px 14px; font-weight: bold; font-size: 11px; }"
+            "QPushButton { background-color: %1; color: #ffffff; border: 1px solid %1; border-radius: 2px; padding: 5px 12px; font-weight: bold; font-size: 11px; }"
             "QPushButton:hover { background-color: #1d4ed8; }"
         ).arg(Theme::BG_KEY_ACCENT));
         mode_bar->addWidget(enter_btn);
@@ -1616,6 +1646,8 @@ public:
         size_t i = 0, n = raw.size();
 
         static const std::map<std::string, std::string> token_map = {
+            {"step_id",             "\\mathrm{StepID}"},
+            {"bode_id",             "\\mathrm{BodeID}"},
             {"solve_zeta_from_os",  "\\zeta_{\\mathrm{OS}}"},
             {"solve_os_from_zeta",  "\\%OS_{\\zeta}"},
             {"solve_wn_from_ts",    "\\omega_{n,T_s}"},

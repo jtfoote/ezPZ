@@ -247,45 +247,52 @@ inline SecondOrderApproxReport analyzeSecondOrderApprox(
         .arg(QString::fromStdString(PRECISION.fmt(r.omega_d)))
         .arg(QString::fromStdString(PRECISION.fmt(r.zeta)))
         .arg(QString::fromStdString(PRECISION.fmt(r.omega_n)));
+    double est_os = niseOsFromZeta(r.zeta);
+    double est_ts = (r.sigma_d > 1e-9) ? (4.0 / r.sigma_d) : std::numeric_limits<double>::infinity();
+    QString est_tp_s = (r.omega_d > 1e-6) ? (QString::fromStdString(PRECISION.fmt(PI / r.omega_d)) + "s") : "∞";
+    QString est_str = QString(" | 2nd-Ord Est: %OS=%1%, Ts=%2s, Tp=%3")
+        .arg(QString::fromStdString(PRECISION.fmt(est_os)))
+        .arg(QString::fromStdString(PRECISION.fmt(est_ts)))
+        .arg(est_tp_s);
 
     if (!std::isfinite(r.min_ratio)) {
         r.status = SecondOrderValidity::Valid;
         r.badge_text = dip_cnt ? "✔ 2nd-Ord Valid (Dipole Canceled)" : "✔ Exact 2nd-Order";
-        r.summary_text = QString("✔ 2nd-Order Valid: Dominant %1 — no extra uncanceled poles or zeros%2.")
-            .arg(dom_str, dip_note);
+        r.summary_text = QString("✔ 2nd-Order Valid: Dominant %1%2%3.")
+            .arg(dom_str, est_str, dip_note);
     } else if (r.min_ratio >= 5.0) {
         r.status = SecondOrderValidity::Valid;
         r.badge_text = QString("✔ 2nd-Ord Valid (%1× ≥ 5×)").arg(QString::fromStdString(PRECISION.fmt(r.min_ratio)));
-        r.summary_text = QString("✔ 2nd-Order Valid: s_dom = %1 | Nearest %2 (%3) is %4× σd (≥ 5×)%5.")
+        r.summary_text = QString("✔ 2nd-Order Valid: s_dom = %1 | Nearest %2 (%3) is %4× σd (≥ 5×)%5%6.")
             .arg(dom_str)
             .arg(lim_is_zero ? "CL zero" : "3rd pole")
             .arg(QString::fromStdString(PRECISION.fmtComplex(lim_pt)))
             .arg(QString::fromStdString(PRECISION.fmt(r.min_ratio)))
-            .arg(dip_note);
+            .arg(est_str, dip_note);
     } else if (r.min_ratio >= 3.0) {
         r.status = SecondOrderValidity::Marginal;
         r.has_violator = true;
         r.violator_pt = lim_pt;
         r.badge_text = QString("⚠ Marginal (%1× σd)").arg(QString::fromStdString(PRECISION.fmt(r.min_ratio)));
-        r.summary_text = QString("⚠ 2nd-Order Marginal (3×–5×): s_dom = %1 | %2 (%3) is %4× σd (%5)%6.")
+        r.summary_text = QString("⚠ 2nd-Order Marginal (3×–5×): s_dom = %1 | %2 (%3) is %4× σd (%5)%6%7.")
             .arg(dom_str)
             .arg(lim_is_zero ? "Uncanceled CL zero" : "Non-dominant pole")
             .arg(QString::fromStdString(PRECISION.fmtComplex(lim_pt)))
             .arg(QString::fromStdString(PRECISION.fmt(r.min_ratio)))
             .arg(lim_is_zero ? "moderately raises %OS" : "slightly slows Tr & Ts")
-            .arg(dip_note);
+            .arg(est_str, dip_note);
     } else {
         r.status = SecondOrderValidity::Invalid;
         r.has_violator = true;
         r.violator_pt = lim_pt;
         r.badge_text = QString("✖ Invalid (%1× < 5×)").arg(QString::fromStdString(PRECISION.fmt(r.min_ratio)));
-        r.summary_text = QString("✖ 2nd-Order Invalid: s_dom = %1 | %2 (%3) is only %4× σd < 5× (%5)%6.")
+        r.summary_text = QString("✖ 2nd-Order Invalid: s_dom = %1 | %2 (%3) is only %4× σd < 5× (%5)%6%7.")
             .arg(dom_str)
             .arg(lim_is_zero ? "Uncanceled CL zero" : "Slow extra pole")
             .arg(QString::fromStdString(PRECISION.fmtComplex(lim_pt)))
             .arg(QString::fromStdString(PRECISION.fmt(r.min_ratio)))
             .arg(lim_is_zero ? "strongly inflates %OS" : "distorts 2nd-order transient")
-            .arg(dip_note);
+            .arg(est_str, dip_note);
     }
     return r;
 }
@@ -306,6 +313,7 @@ public:
     bool show_asymp = true;
     bool has_asymp_centroid = false;
     Complex asymp_centroid = {0.0, 0.0};
+    QString asymp_info_str;
     bool show_unit_circle = false;
     bool show_zgrid = false;
 
@@ -674,13 +682,14 @@ protected:
 
         // Asymptotes
         has_asymp_centroid = false;
+        asymp_info_str.clear();
         if (show_asymp && poles.size() != zeros.size()) {
             int diff = static_cast<int>(poles.size()) - static_cast<int>(zeros.size());
             double sum_p = 0.0, sum_z = 0.0;
             for (const auto& pt : poles) sum_p += pt.real();
             for (const auto& zt : zeros) sum_z += zt.real();
             double sigma_a = (sum_p - sum_z) / double(diff);
-            if (std::abs(sigma_a) < 1e-12) sigma_a = 0.0; // Avoid "-0" display
+            if (std::abs(sigma_a) < 1e-12) sigma_a = 0.0;
 
             if (std::abs(diff) >= 2) {
                 has_asymp_centroid = true;
@@ -691,10 +700,20 @@ protected:
             double rad = farViewRadiusFrom({sigma_a, 0.0});
             p.setPen(QPen(QColor(Theme::ACCENT_ASYMP), 1.3, Qt::DashLine));
             bool comp_locus = (loop_gain_factor < 0.0);
+            QStringList ang_list;
             for (int k = 0; k < std::abs(diff); ++k) {
                 double ang = (comp_locus ? (2.0 * k * PI) : ((2.0 * k + 1.0) * PI)) / std::abs(diff);
                 QPointF far_px = toPx({sigma_a + rad * std::cos(ang), rad * std::sin(ang)});
                 drawClippedLine(p, c_px, far_px);
+                ang_list << (QString::fromStdString(PRECISION.fmt(ang * 180.0 / PI, false, true)) + "°");
+            }
+            if (!is_z_plane) {
+                asymp_info_str = (std::abs(diff) >= 2)
+                    ? QString("Asymptotes (n−m=%1): σa = %2  |  θa = %3")
+                        .arg(diff)
+                        .arg(QString::fromStdString(PRECISION.fmt(sigma_a)))
+                        .arg(ang_list.join(", "))
+                    : QString("Asymptote (n−m=%1): θa = %2 (Real axis)").arg(diff).arg(ang_list.join(", "));
             }
         }
 
@@ -1571,7 +1590,20 @@ protected:
                     .arg(QString::fromStdString(PRECISION.fmtComplex(test_point)))
                     .arg(is_on_rl ? "ON RL" : "OFF RL");
             p.drawText(tp_px + QPointF(10, -8), tag);
-        }  
+        } 
+        // Corner Asymptote Math Pill (visible strictly when Asymptotes checkbox is ON)
+        if (!is_z_plane && show_asymp && !asymp_info_str.isEmpty()) {
+            p.setFont(QFont("Monospace", 8, QFont::Bold));
+            QFontMetrics fm(p.font());
+            int tw = std::min(width() - 20, fm.horizontalAdvance(asymp_info_str) + 14);
+            QRectF pill(10.0, height() - 26.0, tw, 19.0);
+            QColor acol(Theme::ACCENT_ASYMP);
+            p.setBrush(badge_bg);
+            p.setPen(QPen(acol, 1.1));
+            p.drawRoundedRect(pill, 4.0, 4.0);
+            p.setPen(acol);
+            p.drawText(pill, Qt::AlignCenter, fm.elidedText(asymp_info_str, Qt::ElideRight, tw - 8));
+        }
     }
 
     void mousePressEvent(QMouseEvent* e) override {
@@ -1643,15 +1675,70 @@ protected:
             test_point = pxToComplex(e->pos());
             if (onPointSelected) onPointSelected(test_point);
             update();
-        } else if (panning) {
-            double ew = std::max(1, width() - 48);
-            double eh = std::max(1, height() - 48);
-            double dr = -double(e->pos().x() - pan_start_px.x()) / ew * (max_r - min_r);
-            double di =  double(e->pos().y() - pan_start_px.y()) / eh * (max_i - min_i);
-            min_r += dr; max_r += dr;
-            min_i += di; max_i += di;
-            pan_start_px = e->pos();
-            update();
+        } else if (!is_z_plane) {
+            auto fmt2ndOrderTip = [&](const QString& hdr, Complex pt, double k_val) {
+                double wn = std::abs(pt);
+                double z  = (wn > 1e-9) ? std::clamp(-pt.real() / wn, -1.0, 1.0) : 0.0;
+                QString tip = QString("<b>%1</b><br/>s = %2<br/>%3 = %4  |  ωn = %5 rad/s")
+                    .arg(hdr, QString::fromStdString(PRECISION.fmtComplex(pt)),
+                         param_sym, QString::fromStdString(PRECISION.fmt(k_val)),
+                         QString::fromStdString(PRECISION.fmt(wn)));
+                if (pt.real() < -1e-6) {
+                    double ts = 4.0 / (-pt.real());
+                    double os = (z > 0.0 && z < 1.0) ? niseOsFromZeta(z) : 0.0;
+                    QString tp_s = (std::abs(pt.imag()) > 1e-5)
+                        ? (QString::fromStdString(PRECISION.fmt(PI / std::abs(pt.imag()))) + " s")
+                        : "∞ (Real)";
+                    tip += QString("<hr/><b>2nd-Order Est.:</b> ζ = %1 (%OS = %2%)<br/>Ts (±2%) ≈ %3 s  |  Tp ≈ %4")
+                        .arg(QString::fromStdString(PRECISION.fmt(z)))
+                        .arg(QString::fromStdString(PRECISION.fmt(os)))
+                        .arg(QString::fromStdString(PRECISION.fmt(ts)))
+                        .arg(tp_s);
+                }
+                return tip;
+            };
+
+            QString hover_tip;
+            for (const auto& ix : current_intersections) {
+                QPointF ipx = toPx(ix.pt);
+                if (std::hypot(e->pos().x() - ipx.x(), e->pos().y() - ipx.y()) <= 13.0) {
+                    hover_tip = fmt2ndOrderTip(QString("[%1] Intersection (Click to snap)").arg(ix.spec_tag), ix.pt, ix.gain_k);
+                    break;
+                }
+            }
+            if (hover_tip.isEmpty()) {
+                for (const auto& cp : critical_points) {
+                    if (cp.label_tag == "jω") continue; // Badge already displays jω, K, and ωn
+                    QPointF cpx = toPx(cp.pt);
+                    if (std::hypot(e->pos().x() - cpx.x(), e->pos().y() - cpx.y()) <= 13.0) {
+                        QString role = (cp.label_tag == "jω") ? "[jω] Marginal Stability Crossing (Click to snap)"
+                                                              : QString("[%1] Real-Axis Break Point / ζ=1 (Click to snap)").arg(cp.label_tag);
+                        hover_tip = fmt2ndOrderTip(role, cp.pt, cp.gain_k);
+                        break;
+                    }
+                }
+            }
+            if (hover_tip.isEmpty() && show_live_k_poles) {
+                for (const auto& clp : live_cl_poles) {
+                    QPointF cpx = toPx(clp);
+                    if (std::hypot(e->pos().x() - cpx.x(), e->pos().y() - cpx.y()) <= 13.0) {
+                        hover_tip = fmt2ndOrderTip("Closed-Loop Pole", clp, live_k_val);
+                        break;
+                    }
+                }
+            }
+            if (hover_tip.isEmpty() && show_asymp && has_asymp_centroid) {
+                QPointF apx = toPx(asymp_centroid);
+                if (std::hypot(e->pos().x() - apx.x(), e->pos().y() - apx.y()) <= 13.0) {
+                    hover_tip = QString("<b>%1</b><br/>(Click to snap Test Point)").arg(asymp_info_str.toHtmlEscaped());
+                }
+            }
+            if (!hover_tip.isEmpty()) {
+                QToolTip::showText(e->globalPosition().toPoint(),
+                    QString("<div style='padding:4px;'>%1</div>").arg(hover_tip), this);
+            } else {
+                QToolTip::hideText();
+            }
         }
     }
 

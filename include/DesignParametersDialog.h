@@ -5,6 +5,84 @@
 #include <QButtonGroup>
 
 // =============================================================================
+// Nise Ch. 10 & Ch. 11 Frequency-Response <-> 2nd-Order Transient Helpers
+// =============================================================================
+inline double nisePmFromZeta(double zeta) {
+    if (zeta <= 0.0) return 0.0;
+    double z2 = zeta * zeta;
+    double denom = std::sqrt(std::max(1e-15, -2.0 * z2 + std::sqrt(1.0 + 4.0 * z2 * z2)));
+    return std::atan2(2.0 * zeta, denom) * (180.0 / PI);
+}
+
+inline double niseZetaFromPm(double pm_deg) {
+    if (pm_deg <= 0.0) return 0.0;
+    if (pm_deg >= 89.999) return 50.0;
+    double rad = pm_deg * (PI / 180.0);
+    return 0.5 * std::sin(rad) / std::sqrt(std::max(1e-12, std::cos(rad)));
+}
+
+inline double niseBwFactorFromZeta(double zeta) {
+    double z = std::max(0.0, zeta);
+    double z2 = z * z;
+    double inner = (1.0 - 2.0 * z2) + std::sqrt(std::max(0.0, 4.0 * z2 * z2 - 4.0 * z2 + 2.0));
+    return std::sqrt(std::max(1e-12, inner));
+}
+
+inline double niseBwFromZetaWn(double zeta, double wn) {
+    return std::max(0.0, wn) * niseBwFactorFromZeta(zeta);
+}
+
+inline double niseWnFromBwZeta(double w_bw, double zeta) {
+    return std::max(0.0, w_bw) / std::max(1e-12, niseBwFactorFromZeta(zeta));
+}
+
+inline double niseTsFromBwZeta(double w_bw, double zeta) {
+    if (w_bw <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
+    return 4.0 / (zeta * niseWnFromBwZeta(w_bw, zeta));
+}
+
+inline double niseTpFromBwZeta(double w_bw, double zeta) {
+    if (w_bw <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
+    double wn = niseWnFromBwZeta(w_bw, std::max(0.0, zeta));
+    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
+}
+
+// Open-loop 0 dB gain crossover ω_gc <-> ω_n (for printed open-loop Bode plots like Q5c)
+inline double niseWgcFactorFromZeta(double zeta) {
+    double z = std::max(0.0, zeta);
+    double z2 = z * z;
+    double inner = std::sqrt(1.0 + 4.0 * z2 * z2) - 2.0 * z2;
+    return std::sqrt(std::max(1e-12, inner));
+}
+
+inline double niseWnFromWgcZeta(double w_gc, double zeta) {
+    return std::max(0.0, w_gc) / std::max(1e-12, niseWgcFactorFromZeta(zeta));
+}
+
+inline double niseTsFromWgcZeta(double w_gc, double zeta) {
+    if (w_gc <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
+    return 4.0 / (zeta * niseWnFromWgcZeta(w_gc, zeta));
+}
+
+inline double niseTpFromWgcZeta(double w_gc, double zeta) {
+    if (w_gc <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
+    double wn = niseWnFromWgcZeta(w_gc, std::max(0.0, zeta));
+    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
+}
+
+inline double nisePmFromOs(double os_pct) {
+    return nisePmFromZeta(niseZetaFromOs(os_pct));
+}
+
+inline double niseOsFromPm(double pm_deg) {
+    return niseOsFromZeta(niseZetaFromPm(pm_deg));
+}
+
+inline double niseKFromGmShift(double k_cur, double gm_cur_db, double gm_req_db) {
+    return k_cur * std::pow(10.0, (gm_cur_db - gm_req_db) / 20.0);
+}
+
+// =============================================================================
 // Polynomial Formatting Helper for Symbolic & Numerical Closed-Loop T(s)
 // =============================================================================
 inline std::string formatComplexPolyDesc(const std::vector<Complex>& coeffs, const std::string& var = "s") {
@@ -982,6 +1060,26 @@ public:
     MathFormulaWidget *comp_gc_math_w = nullptr, *comp_steps_math_w = nullptr;
     RootLocusCompensatorResult last_comp_res;
 
+    // Anchor: right below `RootLocusCompensatorResult last_comp_res;` (around line 1080)
+    std::function<void()> onApplyIdentifiedPlant;
+    QPushButton* tab_btn_id = nullptr;
+
+    // Page 4: Experimental Step & Bode Plot Identification Widgets
+    QLineEdit *id_r0_edit = nullptr, *id_yss_edit = nullptr, *id_ypeak_edit = nullptr, *id_tval_edit = nullptr;
+    QComboBox *id_tmode_combo = nullptr;
+    QLineEdit *id_a1_edit = nullptr, *id_a0_edit = nullptr;
+    MathFormulaWidget *id_step_tf_math = nullptr, *id_step_plant_math = nullptr;
+    QLabel *id_step_summary_lbl = nullptr;
+    QPushButton *id_load_plant_btn = nullptr;
+    double solved_id_k_over_tau_ = 6.0, solved_id_a1_over_tau_ = 2.0, solved_id_a0_over_tau_ = 0.4;
+    bool solved_id_plant_ok_ = false;
+
+    QLineEdit *id_gm_edit = nullptr, *id_pm_edit = nullptr, *id_wval_edit = nullptr, *id_knew_edit = nullptr;
+    QComboBox *id_wmode_combo = nullptr, *id_type_combo = nullptr;
+    QLineEdit *id_wlow_edit = nullptr, *id_dblow_edit = nullptr;
+    MathFormulaWidget *id_bode_math = nullptr;
+    QLabel *id_bode_summary_lbl = nullptr;
+
     bool updating = false;
 
     DesignParametersDialog(SharedSystemModel* m,
@@ -991,39 +1089,43 @@ public:
                            std::function<void(double)> maxk_cb,
                            QWidget* parent = nullptr,
                            std::function<void(const RootLocusCompensatorResult&)> comp_cb = nullptr,
-                           std::function<void()> restore_cb = nullptr)
+                           std::function<void()> restore_cb = nullptr,
+                           std::function<void()> id_cb = nullptr)
         : QDialog(parent), model(m), lock_map(lk), input_map(in),
           onApplyDesign(std::move(apply_cb)), onMaxKChanged(std::move(maxk_cb)),
-          onApplyCompensator(std::move(comp_cb)), onRestoreUncompensated(std::move(restore_cb))
+          onApplyCompensator(std::move(comp_cb)), onRestoreUncompensated(std::move(restore_cb)),
+          onApplyIdentifiedPlant(std::move(id_cb))
     {
-        setWindowTitle("Spec Synthesizer, Feedback H(s) & Root Locus Compensator Designer");
-        resize(1140, 790);
+        setWindowTitle("Spec Synthesizer, Feedback H(s), Compensator & Plot Identifier");
+        resize(1160, 790);
         setStyleSheet(QString("QDialog { background-color: %1; }").arg(Theme::BG_WINDOW));
 
         auto* main_l = new QVBoxLayout(this);
         main_l->setContentsMargins(14, 10, 14, 12);
         main_l->setSpacing(8);
 
-        // Top Header Bar with 3-Page Switcher
+        // Top Header Bar with 4-Page Switcher
         auto* hdr_card = makeCard();
         auto* hdr_v = new QVBoxLayout(hdr_card);
         hdr_v->setContentsMargins(12, 8, 12, 8);
         hdr_v->setSpacing(4);
 
         auto* hdr_top = new QHBoxLayout();
-        auto* main_title = new QLabel("Parameter Synthesizer & Root Locus Compensator Designer");
+        auto* main_title = new QLabel("Parameter Synthesizer, Compensator & Plot Identifier");
         main_title->setStyleSheet(QString("color: %1; font-size: 15px; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
 
         tab_btn_fb    = new QPushButton("1. 🔁 Feedback H(s) & T(s)");
         tab_btn_synth = new QPushButton("2. 🎛 Keep (🔒) vs. Change (🔄)");
-        tab_btn_comp  = new QPushButton("3. 📐 Lead / Lag Compensator (Ghost RL)");
-        for (auto* b : {tab_btn_fb, tab_btn_synth, tab_btn_comp}) b->setCursor(Qt::PointingHandCursor);
+        tab_btn_comp  = new QPushButton("3. 📐 Lead / Lag Compensator");
+        tab_btn_id    = new QPushButton("4. 📈 Identify from Plot");
+        for (auto* b : {tab_btn_fb, tab_btn_synth, tab_btn_comp, tab_btn_id}) b->setCursor(Qt::PointingHandCursor);
 
         hdr_top->addWidget(main_title);
         hdr_top->addStretch();
         hdr_top->addWidget(tab_btn_fb);
         hdr_top->addWidget(tab_btn_synth);
         hdr_top->addWidget(tab_btn_comp);
+        hdr_top->addWidget(tab_btn_id);
         hdr_v->addLayout(hdr_top);
 
         top_subtitle_lbl = new QLabel();
@@ -1035,27 +1137,30 @@ public:
         sub_stack->addWidget(buildFeedbackAndTransferFunctionPage()); // Page 0
         sub_stack->addWidget(buildKeepChangeSynthesizerPage());       // Page 1
         sub_stack->addWidget(buildCompensatorDesignPage());           // Page 2
+        sub_stack->addWidget(buildPlotIdentificationPage());          // Page 3
         main_l->addWidget(sub_stack, 1);
 
         connect(tab_btn_fb,    &QPushButton::clicked, this, [this]() { switchSubPage(0); });
         connect(tab_btn_synth, &QPushButton::clicked, this, [this]() { switchSubPage(1); });
         connect(tab_btn_comp,  &QPushButton::clicked, this, [this]() { switchSubPage(2); });
+        connect(tab_btn_id,    &QPushButton::clicked, this, [this]() { switchSubPage(3); });
 
-        switchSubPage(2); // Open directly on Lead/Lag Compensator or Keep/Change
+        switchSubPage(2);
         refreshFeedbackPage();
         refreshEvaluation();
         refreshCompensatorEvaluation();
+        refreshPlotIdentification();
     }
 
-private:
     void switchSubPage(int idx) {
         sub_stack->setCurrentIndex(idx);
-        QString active_ss = "QPushButton { background-color: #2563eb; color: #ffffff; border: 1px solid #38bdf8; border-radius: 5px; padding: 5px 12px; font-weight: bold; font-size: 11px; }";
-        QString idle_ss   = QString("QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 5px; padding: 5px 12px; font-weight: bold; font-size: 11px; }")
+        QString active_ss = "QPushButton { background-color: #2563eb; color: #ffffff; border: 1px solid #38bdf8; border-radius: 5px; padding: 5px 11px; font-weight: bold; font-size: 11px; }";
+        QString idle_ss   = QString("QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 5px; padding: 5px 11px; font-weight: bold; font-size: 11px; }")
                             .arg(Theme::BG_INPUT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT);
         tab_btn_fb->setStyleSheet(idx == 0 ? active_ss : idle_ss);
         tab_btn_synth->setStyleSheet(idx == 1 ? active_ss : idle_ss);
         tab_btn_comp->setStyleSheet(idx == 2 ? active_ss : idle_ss);
+        if (tab_btn_id) tab_btn_id->setStyleSheet(idx == 3 ? active_ss : idle_ss);
 
         if (idx == 0) {
             top_subtitle_lbl->setText("Feedback H(s) & Closed-Loop T(s) Menu: Enter Num_H(s) & Den_H(s) just like G(s), check P / PI / PD / PID, and inspect the resulting symbolic & numerical T(s)!");
@@ -1063,12 +1168,319 @@ private:
         } else if (idx == 1) {
             top_subtitle_lbl->setText("Keep (🔒) vs. Change (🔄) Synthesizer: Lock fixed design specs, solve changed parameters, and click '▶ Show Calc' on any row to see how it is calculated.");
             refreshEvaluation();
-        } else {
+        } else if (idx == 2) {
             top_subtitle_lbl->setText("Root Locus Compensator Designer: Synthesize Lead, PD, Lag, or PI pole-zero compensators for Test Point s_d and overlay the compensated Root Locus against the dashed Ghost uncompensated locus!");
             refreshCompensatorEvaluation();
+        } else {
+            top_subtitle_lbl->setText("Experimental Plot Identifier: Read values off a printed Step Response or Open-Loop Bode plot to solve %OS, Tr, Tp, Ts, e_ss, K-shift stability, and unknown plant parameters (K, τ)!");
+            refreshPlotIdentification();
         }
     }
 
+    QWidget* buildPlotIdentificationPage() {
+        auto* page = new QWidget();
+        auto* split = new QSplitter(Qt::Horizontal, page);
+        auto* root_l = new QHBoxLayout(page);
+        root_l->setContentsMargins(0, 0, 0, 0);
+        root_l->addWidget(split);
+
+        // LEFT CARD: Experimental Step-Response System Identification (Q1b–g)
+        auto* step_card = makeCard();
+        auto* sl = new QVBoxLayout(step_card);
+        sl->setContentsMargins(12, 10, 12, 10);
+        sl->setSpacing(6);
+
+        auto* s_hdr = new QLabel("1. Experimental Step-Response ID   c(t) ➔ Specs, T(s) & Plant (K, τ)");
+        s_hdr->setWordWrap(true);
+        s_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_PID));
+        sl->addWidget(s_hdr);
+
+        auto* sg = new QGridLayout();
+        sg->setHorizontalSpacing(8);
+        sg->setVerticalSpacing(5);
+        auto mkLbl = [](const QString& t) {
+            auto* l = new QLabel(t);
+            l->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
+            return l;
+        };
+
+        id_r0_edit    = makeDarkEntry("1.0", 65);
+        id_yss_edit   = makeDarkEntry("0.9375", 65);
+        id_ypeak_edit = makeDarkEntry("1.18", 65);
+        id_tmode_combo = new QComboBox();
+        id_tmode_combo->addItems({"Peak Time Tp (s):", "Settling Time Ts (s):"});
+        id_tmode_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
+                                      .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        id_tval_edit  = makeDarkEntry("1.352", 65);
+
+        sg->addWidget(mkLbl("Step Magnitude R₀:"), 0, 0); sg->addWidget(id_r0_edit,    0, 1);
+        sg->addWidget(mkLbl("Steady-State y_ss:"), 0, 2); sg->addWidget(id_yss_edit,   0, 3);
+        sg->addWidget(mkLbl("First Peak y_peak:"), 1, 0); sg->addWidget(id_ypeak_edit, 1, 1);
+        sg->addWidget(id_tmode_combo,              1, 2); sg->addWidget(id_tval_edit,  1, 3);
+        sl->addLayout(sg);
+
+        auto* pm_hdr = new QLabel("Unity-Feedback Plant Matcher:   G(s) = K / (τ·s² + a₁·s + a₀)");
+        pm_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
+        sl->addWidget(pm_hdr);
+
+        auto* pg = new QHBoxLayout();
+        id_a1_edit = makeDarkEntry("1.0", 60);
+        id_a0_edit = makeDarkEntry("0.2", 60);
+        pg->addWidget(mkLbl("Known a₁ (coeff of s):"));
+        pg->addWidget(id_a1_edit);
+        pg->addSpacing(8);
+        pg->addWidget(mkLbl("Known a₀ (const term):"));
+        pg->addWidget(id_a0_edit);
+        pg->addStretch();
+        sl->addLayout(pg);
+
+        id_step_tf_math    = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
+        id_step_plant_math = new MathFormulaWidget("", QColor(Theme::ACCENT_PID),  QColor(Theme::BG_INPUT), 10);
+        sl->addWidget(id_step_tf_math);
+        sl->addWidget(id_step_plant_math);
+
+        id_step_summary_lbl = new QLabel();
+        id_step_summary_lbl->setWordWrap(true);
+        id_step_summary_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; font-weight: bold; padding: 8px; border-radius: 5px; border: 1px solid %3;")
+                                           .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        sl->addWidget(id_step_summary_lbl);
+
+        id_load_plant_btn = makeActionBtn("✔ Load Identified G(s) into Suite (Unity FB, Kp=1) ➔", "#0b0e14", Theme::ACCENT_PID);
+        sl->addWidget(id_load_plant_btn);
+        sl->addStretch(1);
+
+        // RIGHT CARD: Experimental Open-Loop Bode Plot Analyzer (Q5a–d)
+        auto* bode_card = makeCard();
+        auto* bl = new QVBoxLayout(bode_card);
+        bl->setContentsMargins(12, 10, 12, 10);
+        bl->setSpacing(6);
+
+        auto* b_hdr = new QLabel("2. Experimental Open-Loop Bode Analyzer   L(jω) ➔ Stability @ K, Ts & e_ss");
+        b_hdr->setWordWrap(true);
+        b_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_LOCUS));
+        bl->addWidget(b_hdr);
+
+        auto* bg = new QGridLayout();
+        bg->setHorizontalSpacing(8);
+        bg->setVerticalSpacing(5);
+
+        id_gm_edit   = makeDarkEntry("13.0", 60);
+        id_pm_edit   = makeDarkEntry("37.0", 60);
+        id_wmode_combo = new QComboBox();
+        id_wmode_combo->addItems({"ω_gc (0 dB OL):", "ω_BW (-3 dB CL):", "ω (-7 dB OL Est):"});
+        id_wmode_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
+                                      .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        id_wval_edit = makeDarkEntry("2.6", 60);
+        id_knew_edit = makeDarkEntry("5.0", 60);
+
+        id_type_combo = new QComboBox();
+        id_type_combo->addItems({"Type 0 (0 dB/dec)", "Type 1 (-20 dB/dec)", "Type 2 (-40 dB/dec)"});
+        id_type_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
+                                     .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        id_wlow_edit  = makeDarkEntry("0.01", 60);
+        id_dblow_edit = makeDarkEntry("36.0", 60);
+
+        bg->addWidget(mkLbl("GM @ K=1 (dB):"),   0, 0); bg->addWidget(id_gm_edit,     0, 1);
+        bg->addWidget(mkLbl("PM φ_M @ K=1 (°):"),0, 2); bg->addWidget(id_pm_edit,     0, 3);
+        bg->addWidget(id_wmode_combo,            1, 0); bg->addWidget(id_wval_edit,   1, 1);
+        bg->addWidget(mkLbl("Test Gain K_new:"), 1, 2); bg->addWidget(id_knew_edit,   1, 3);
+        bg->addWidget(mkLbl("Low-ω Slope/Type:"),2, 0); bg->addWidget(id_type_combo,  2, 1);
+        bg->addWidget(mkLbl("Low ω (rad/s):"),   2, 2); bg->addWidget(id_wlow_edit,   2, 3);
+        bg->addWidget(mkLbl("Mag @ Low ω (dB):"),3, 0); bg->addWidget(id_dblow_edit,  3, 1);
+        bl->addLayout(bg);
+
+        id_bode_math = new MathFormulaWidget("", QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_INPUT), 10);
+        bl->addWidget(id_bode_math);
+
+        id_bode_summary_lbl = new QLabel();
+        id_bode_summary_lbl->setWordWrap(true);
+        id_bode_summary_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; font-weight: bold; padding: 8px; border-radius: 5px; border: 1px solid %3;")
+                                           .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        bl->addWidget(id_bode_summary_lbl);
+        bl->addStretch(1);
+
+        split->addWidget(step_card);
+        split->addWidget(bode_card);
+        split->setStretchFactor(0, 1);
+        split->setStretchFactor(1, 1);
+
+        for (auto* ed : {id_r0_edit, id_yss_edit, id_ypeak_edit, id_tval_edit, id_a1_edit, id_a0_edit,
+                         id_gm_edit, id_pm_edit, id_wval_edit, id_knew_edit, id_wlow_edit, id_dblow_edit}) {
+            connect(ed, &QLineEdit::textChanged, this, [this]() { refreshPlotIdentification(); });
+        }
+        for (auto* cb : {id_tmode_combo, id_wmode_combo, id_type_combo}) {
+            connect(cb, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { refreshPlotIdentification(); });
+        }
+        connect(id_load_plant_btn, &QPushButton::clicked, this, [this]() {
+            if (!solved_id_plant_ok_) return;
+            Poly den_monic = {Complex(1.0, 0.0), Complex(solved_id_a1_over_tau_, 0.0), Complex(solved_id_a0_over_tau_, 0.0)};
+            model->zeros.clear();
+            model->poles = solvePolynomialRoots(den_monic);
+            model->plant_gain = solved_id_k_over_tau_;
+            model->unity_feedback_s = true;
+            model->comp_enabled_s = false;
+            model->pid_enabled = true;
+            model->kp = 1.0; model->ki = 0.0; model->kd = 0.0;
+            refreshFeedbackPage();
+            refreshEvaluation();
+            refreshCompensatorEvaluation();
+            if (onApplyIdentifiedPlant) onApplyIdentifiedPlant();
+            model->notify("plot_id");
+        });
+
+        return page;
+    }
+
+    void refreshPlotIdentification() {
+        if (!id_r0_edit) return;
+
+        // 1. Step-Response Identification
+        double r0    = parseNumericInput(id_r0_edit->text().toStdString(), 1.0);
+        double yss   = parseNumericInput(id_yss_edit->text().toStdString(), 0.9375);
+        double ypk   = parseNumericInput(id_ypeak_edit->text().toStdString(), 1.18);
+        double tval  = parseNumericInput(id_tval_edit->text().toStdString(), 1.352);
+        double a1    = parseNumericInput(id_a1_edit->text().toStdString(), 1.0);
+        double a0    = parseNumericInput(id_a0_edit->text().toStdString(), 0.2);
+        bool use_tp  = (id_tmode_combo->currentIndex() == 0);
+
+        solved_id_plant_ok_ = false;
+        if (std::abs(r0) < 1e-9 || yss <= 1e-9 || tval <= 1e-6) {
+            id_step_summary_lbl->setText("Enter positive R₀, y_ss, and timing (Tp or Ts).");
+            id_load_plant_btn->setEnabled(false);
+        } else {
+            double sse = r0 - yss;
+            double os_pct = std::max(0.0, ((ypk - yss) / yss) * 100.0);
+            double zeta = (os_pct > 0.0) ? niseZetaFromOs(os_pct) : 1.0;
+            double wn = 0.0;
+            if (use_tp && zeta < 1.0 - 1e-6) {
+                wn = PI / (tval * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
+            } else {
+                wn = 4.0 / (std::max(zeta, 1e-6) * tval);
+            }
+            double wd = (zeta < 1.0) ? (wn * std::sqrt(std::max(0.0, 1.0 - zeta * zeta))) : 0.0;
+            double sig = zeta * wn;
+            double ts_est = (sig > 1e-9) ? (4.0 / sig) : std::numeric_limits<double>::infinity();
+            double tp_est = (wd > 1e-9) ? (PI / wd) : std::numeric_limits<double>::infinity();
+            double tr_est = niseTrFromZetaWn(std::clamp(zeta, 0.0, 1.2), wn);
+            double k_dc   = yss / r0;
+
+            id_step_tf_math->setLatex(QString::fromStdString(
+                "T(s) = \\frac{" + PRECISION.fmt(k_dc * wn * wn) + "}{s^2 + " +
+                PRECISION.fmt(2.0 * sig) + "s + " + PRECISION.fmt(wn * wn) + "}"));
+
+            QString plant_lines;
+            if (a1 > 1e-9 && sig > 1e-9) {
+                double tau_damp = a1 / (2.0 * sig);
+                double k_from_wn = tau_damp * wn * wn - a0;
+                bool has_dc_k = (std::abs(a0) > 1e-9 && std::abs(r0 - yss) > 1e-7 && (yss / (r0 - yss)) > 0.0);
+                double k_final = has_dc_k ? (a0 * yss / (r0 - yss)) : k_from_wn;
+                double tau_freq = (a0 + k_final) / std::max(wn * wn, 1e-9);
+
+                if (tau_damp > 1e-7 && k_final > 0.0) {
+                    solved_id_plant_ok_ = true;
+                    solved_id_k_over_tau_  = k_final / tau_damp;
+                    solved_id_a1_over_tau_ = a1 / tau_damp;
+                    solved_id_a0_over_tau_ = a0 / tau_damp;
+
+                    id_step_plant_math->setLatex(QString::fromStdString(
+                        "K = " + PRECISION.fmt(k_final) + ", \\quad \\tau = \\frac{a_1}{2\\zeta\\omega_n} = " +
+                        PRECISION.fmt(tau_damp) + " \\;\\Rightarrow\\; G(s) = \\frac{" + PRECISION.fmt(k_final) + "}{" +
+                        PRECISION.fmt(tau_damp) + "s^2 + " + PRECISION.fmt(a1) + "s + " + PRECISION.fmt(a0) + "}"));
+
+                    plant_lines = QString("\n• Solved Plant (K, τ) : K = %1   |   τ = %2  (ωn² cross-check τ = %3)")
+                        .arg(QString::fromStdString(PRECISION.fmt(k_final)))
+                        .arg(QString::fromStdString(PRECISION.fmt(tau_damp)))
+                        .arg(QString::fromStdString(PRECISION.fmt(tau_freq)));
+                }
+            }
+            if (!solved_id_plant_ok_) {
+                // Fallback: load closed-loop T(s) equivalent open-loop Type-1 if a0=0 and y_ss=R0
+                id_step_plant_math->setLatex("\\text{Check } a_1 > 0 \\text{ and } R_0 > y_{\\mathrm{ss}} \\text{ (if } a_0 > 0\\text{) to match } (K, \\tau)");
+            }
+            id_load_plant_btn->setEnabled(solved_id_plant_ok_);
+
+            id_step_summary_lbl->setText(QString(
+                "• Overshoot & Error   : %OS = %1%   |   S.S.E. (R₀ − y_ss) = %2\n"
+                "• 2nd-Order Poles     : ζ = %3   |   ωn = %4 rad/s   (σd = %5, ωd = %6)\n"
+                "• Timing Estimates    : Tr (10–90%) ≈ %7 s   |   Tp ≈ %8 s   |   Ts (±2%) ≈ %9 s%10")
+                .arg(QString::fromStdString(PRECISION.fmt(os_pct)))
+                .arg(QString::fromStdString(PRECISION.fmt(sse)))
+                .arg(QString::fromStdString(PRECISION.fmt(zeta)))
+                .arg(QString::fromStdString(PRECISION.fmt(wn)))
+                .arg(QString::fromStdString(PRECISION.fmt(sig)))
+                .arg(QString::fromStdString(PRECISION.fmt(wd)))
+                .arg(QString::fromStdString(PRECISION.fmt(tr_est)))
+                .arg(QString::fromStdString(PRECISION.fmt(tp_est)))
+                .arg(QString::fromStdString(PRECISION.fmt(ts_est)))
+                .arg(plant_lines));
+        }
+
+        // 2. Open-Loop Bode Plot Analyzer (Q5a–d)
+        double gm_db  = parseNumericInput(id_gm_edit->text().toStdString(), 13.0);
+        double pm_deg = parseNumericInput(id_pm_edit->text().toStdString(), 37.0);
+        double w_val  = std::max(1e-6, parseNumericInput(id_wval_edit->text().toStdString(), 2.6));
+        double k_new  = std::max(1e-6, parseNumericInput(id_knew_edit->text().toStdString(), 5.0));
+        int sys_type  = id_type_combo->currentIndex();
+        double w_low  = std::max(1e-6, parseNumericInput(id_wlow_edit->text().toStdString(), 0.01));
+        double db_low = parseNumericInput(id_dblow_edit->text().toStdString(), 36.0);
+
+        double dk_db  = 20.0 * std::log10(k_new);
+        double gm_new = gm_db - dk_db;
+        double k_crit = std::pow(10.0, gm_db / 20.0);
+        QString stab_verdict = (gm_new > 0.05) ? "STABLE" : ((gm_new < -0.05) ? "UNSTABLE" : "MARGINALLY STABLE");
+
+        double z_bode = niseZetaFromPm(std::clamp(pm_deg, 0.1, 89.9));
+        double os_bode = niseOsFromZeta(z_bode);
+        bool is_wgc = (id_wmode_combo->currentIndex() == 0);
+        double wn_bode = is_wgc ? niseWnFromWgcZeta(w_val, z_bode) : niseWnFromBwZeta(w_val, z_bode);
+        double ts_bode = is_wgc ? niseTsFromWgcZeta(w_val, z_bode) : niseTsFromBwZeta(w_val, z_bode);
+        double tp_bode = is_wgc ? niseTpFromWgcZeta(w_val, z_bode) : niseTpFromBwZeta(w_val, z_bode);
+
+        double mag_low = std::pow(10.0, db_low / 20.0);
+        QString err_line;
+        if (sys_type == 0) {
+            double kp_s = mag_low;
+            double ess_step = 1.0 / (1.0 + kp_s);
+            err_line = QString("• Type 0 Static Error : Kp = 10^(%1/20) = %2  ➔  Unit-Step e_ss = 1/(1+Kp) = %3")
+                .arg(QString::fromStdString(PRECISION.fmt(db_low)))
+                .arg(QString::fromStdString(PRECISION.fmt(kp_s)))
+                .arg(QString::fromStdString(PRECISION.fmt(ess_step)));
+        } else if (sys_type == 1) {
+            double kv_s = w_low * mag_low;
+            err_line = QString("• Type 1 Static Error : Kv ≈ ω·10^(dB/20) = %1  ➔  Step e_ss = 0  |  Ramp e_ss = %2")
+                .arg(QString::fromStdString(PRECISION.fmt(kv_s)))
+                .arg(QString::fromStdString(PRECISION.fmt(1.0 / std::max(kv_s, 1e-12))));
+        } else {
+            double ka_s = w_low * w_low * mag_low;
+            err_line = QString("• Type 2 Static Error : Ka ≈ ω²·10^(dB/20) = %1  ➔  Step/Ramp e_ss = 0  |  Parabola e_ss = %2")
+                .arg(QString::fromStdString(PRECISION.fmt(ka_s)))
+                .arg(QString::fromStdString(PRECISION.fmt(1.0 / std::max(ka_s, 1e-12))));
+        }
+
+        id_bode_math->setLatex(QString::fromStdString(
+            "\\Delta K = 20\\log_{10}(" + PRECISION.fmt(k_new) + ") = " + PRECISION.fmt(dk_db, true) +
+            "\\;\\mathrm{dB} \\;\\Rightarrow\\; \\mathrm{GM}_{\\mathrm{new}} = " + PRECISION.fmt(gm_db) +
+            " - (" + PRECISION.fmt(dk_db) + ") = " + PRECISION.fmt(gm_new, true) +
+            "\\;\\mathrm{dB} \\quad (K_{\\max} = " + PRECISION.fmt(k_crit) + ")"));
+
+        id_bode_summary_lbl->setText(QString(
+            "• Stability @ K = %1  : %2  (20·log10(%1) = %3 dB %4 GM = %5 dB; K_crit = %6)\n"
+            "• Damping from φ_M    : ζ ≈ %7   |   %OS ≈ %8%   |   ωn ≈ %9 rad/s\n"
+            "• Step Timing (K=1)   : Ts (±2%) ≈ %10 s   |   Tp ≈ %11 s\n%12")
+            .arg(QString::fromStdString(PRECISION.fmt(k_new)))
+            .arg(stab_verdict)
+            .arg(QString::fromStdString(PRECISION.fmt(dk_db, true)))
+            .arg(gm_new < 0.0 ? "exceeds" : "is within")
+            .arg(QString::fromStdString(PRECISION.fmt(gm_db)))
+            .arg(QString::fromStdString(PRECISION.fmt(k_crit)))
+            .arg(QString::fromStdString(PRECISION.fmt(z_bode)))
+            .arg(QString::fromStdString(PRECISION.fmt(os_bode)))
+            .arg(QString::fromStdString(PRECISION.fmt(wn_bode)))
+            .arg(QString::fromStdString(PRECISION.fmt(ts_bode)))
+            .arg(QString::fromStdString(PRECISION.fmt(tp_bode)))
+            .arg(err_line));
+    }
+private:
     QPushButton* comp_apply_btn = nullptr;
 
     QWidget* buildCompensatorDesignPage() {

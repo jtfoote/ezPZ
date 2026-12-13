@@ -43,8 +43,20 @@ public:
     MathFormulaWidget* design_math_w = nullptr;
     BodeGainDesignResult last_k_design;
 
+    QComboBox* plot_w_mode_combo = nullptr;
     QLineEdit *plot_pm_edit = nullptr, *plot_bw_edit = nullptr;
     QLabel* plot_est_lbl = nullptr;
+
+    std::map<std::string, bool> bode_dlg_locks_ = {
+        {"kp", false}, {"kd", true}, {"ki", true}, {"os_pct", true},
+        {"zeta", false}, {"wn", false}, {"ts", false}, {"tp", false},
+        {"tr", false}, {"sigma_d", false}, {"omega_d", false}, {"ess", false}, {"rel_err_pct", false}
+    };
+    std::map<std::string, double> bode_dlg_inputs_ = {
+        {"kp", 1.5}, {"kd", 0.0}, {"ki", 0.0}, {"os_pct", 20.0},
+        {"zeta", 0.456}, {"wn", 5.48}, {"ts", 1.60}, {"tp", 0.64},
+        {"tr", 0.34}, {"sigma_d", 2.50}, {"omega_d", 4.88}, {"ess", 0.20}, {"rel_err_pct", 20.0}
+    };
 
     BodeNyquistCanvas* canvas;
     bool updating_ui = false;
@@ -299,26 +311,32 @@ public:
         dtl->addWidget(sep);
 
         auto* p_hdr = new QHBoxLayout();
-        auto* p_title = new QLabel("From Bode Plot Values (PM & ω_BW ➔ ζ, %OS, Ts, Tp):");
+        auto* p_title = new QLabel("From Bode Plot Values (PM & ω_BW / ω_gc ➔ ζ, %OS, Ts, Tp):");
         p_title->setWordWrap(true);
         p_title->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_LOCUS));
-        auto* copy_live_btn = makeActionBtn("Use Live PM/BW", Theme::TEXT_SECONDARY, Theme::BG_INPUT);
+        auto* copy_live_btn = makeActionBtn("Use Live", Theme::TEXT_SECONDARY, Theme::BG_INPUT);
         copy_live_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        auto* open_id_btn = makeActionBtn("📈 Plot ID...", Theme::ACCENT_PID, Theme::BG_INPUT);
+        open_id_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        open_id_btn->setToolTip("Open Experimental Step & Open-Loop Bode Plot Identifier");
         p_hdr->addWidget(p_title, 1);
         p_hdr->addWidget(copy_live_btn);
+        p_hdr->addWidget(open_id_btn);
         dtl->addLayout(p_hdr);
 
         auto* p_row = new QHBoxLayout();
         p_row->setSpacing(5);
         auto* pm_l = new QLabel("PM (°):");
         pm_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
-        plot_pm_edit = makeDarkEntry("50.0", 52);
-        auto* bw_l = new QLabel("ω_BW (r/s):");
-        bw_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
-        plot_bw_edit = makeDarkEntry("4.0", 52);
+        plot_pm_edit = makeDarkEntry("50.0", 48);
+        plot_w_mode_combo = new QComboBox();
+        plot_w_mode_combo->addItems({"ω_BW (-3dB):", "ω_gc (0dB):"});
+        plot_w_mode_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
+                                         .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        plot_bw_edit = makeDarkEntry("4.0", 48);
         p_row->addWidget(pm_l);
         p_row->addWidget(plot_pm_edit, 1);
-        p_row->addWidget(bw_l);
+        p_row->addWidget(plot_w_mode_combo);
         p_row->addWidget(plot_bw_edit, 1);
         dtl->addLayout(p_row);
 
@@ -508,13 +526,42 @@ public:
 
         connect(plot_pm_edit, &QLineEdit::textChanged, this, &FrequencyResponseTab::updatePlotOnlyEstimator);
         connect(plot_bw_edit, &QLineEdit::textChanged, this, &FrequencyResponseTab::updatePlotOnlyEstimator);
+        connect(plot_w_mode_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+            updatePlotOnlyEstimator();
+        });
         connect(copy_live_btn, &QPushButton::clicked, this, [this]() {
             if (!canvas->freq_res.has_value()) return;
             const auto& r = canvas->freq_res.value();
             if (r.pm_deg.has_value()) plot_pm_edit->setText(QString::fromStdString(PRECISION.fmt(r.pm_deg.value())));
-            if (r.w_bw.has_value())   plot_bw_edit->setText(QString::fromStdString(PRECISION.fmt(r.w_bw.value())));
+            bool want_wgc = (plot_w_mode_combo && plot_w_mode_combo->currentIndex() == 1);
+            if (want_wgc && r.w_gc.has_value()) plot_bw_edit->setText(QString::fromStdString(PRECISION.fmt(r.w_gc.value())));
+            else if (r.w_bw.has_value()) plot_bw_edit->setText(QString::fromStdString(PRECISION.fmt(r.w_bw.value())));
             else if (r.w_ol_bw_approx.has_value()) plot_bw_edit->setText(QString::fromStdString(PRECISION.fmt(r.w_ol_bw_approx.value())));
             updatePlotOnlyEstimator();
+        });
+        connect(open_id_btn, &QPushButton::clicked, this, [this]() {
+            bode_dlg_inputs_["kp"] = model->kp;
+            bode_dlg_inputs_["kd"] = model->kd;
+            bode_dlg_inputs_["ki"] = model->ki;
+            auto* dlg = new DesignParametersDialog(
+                model, &bode_dlg_locks_, &bode_dlg_inputs_,
+                [this](const ConstraintMatrixAnalysis& ans) {
+                    model->pid_enabled = true;
+                    model->kp = ans.solved.at("kp");
+                    model->ki = ans.solved.at("ki");
+                    model->kd = ans.solved.at("kd");
+                    loadFromModel();
+                    evaluateCurrent(true);
+                },
+                nullptr, this, nullptr, nullptr,
+                [this]() {
+                    loadFromModel();
+                    evaluateCurrent(true);
+                }
+            );
+            dlg->setAttribute(Qt::WA_DeleteOnClose);
+            dlg->switchSubPage(3); // Open directly on "4. 📈 Identify from Plot"
+            dlg->show();
         });
 
         connect(rb_bode, &QRadioButton::toggled, this, [this](bool is_bode) {
@@ -656,23 +703,27 @@ public:
     void updatePlotOnlyEstimator() {
         if (!plot_pm_edit || !plot_bw_edit || !plot_est_lbl) return;
         double pm = parseNumericInput(plot_pm_edit->text().toStdString(), 0.0);
-        double bw = parseNumericInput(plot_bw_edit->text().toStdString(), 0.0);
+        double wv = parseNumericInput(plot_bw_edit->text().toStdString(), 0.0);
+        bool use_wgc = (plot_w_mode_combo && plot_w_mode_combo->currentIndex() == 1);
+        QString w_tag = use_wgc ? "ω_gc" : "ω_BW";
         if (pm <= 0.0 || pm >= 90.0) {
-            plot_est_lbl->setText("Enter 0° < PM < 90° (and ω_BW > 0) from Bode plot");
+            plot_est_lbl->setText(QString("Enter 0° < PM < 90° (and %1 > 0) from Bode plot").arg(w_tag));
             return;
         }
         double z  = niseZetaFromPm(pm);
         double os = niseOsFromZeta(z);
-        if (bw <= 1e-12) {
-            plot_est_lbl->setText(QString("ζ ≈ %1   |   %OS ≈ %2%\n(Enter ω_BW > 0 for ωn, Ts, Tp)")
+        if (wv <= 1e-12) {
+            plot_est_lbl->setText(QString("ζ ≈ %1   |   %OS ≈ %2%\n(Enter %3 > 0 for ωn, Ts, Tp)")
                 .arg(QString::fromStdString(PRECISION.fmt(z)))
-                .arg(QString::fromStdString(PRECISION.fmt(os))));
+                .arg(QString::fromStdString(PRECISION.fmt(os)))
+                .arg(w_tag));
             return;
         }
-        double wn = niseWnFromBwZeta(bw, z);
-        double ts = niseTsFromBwZeta(bw, z);
+        double wn = use_wgc ? niseWnFromWgcZeta(wv, z) : niseWnFromBwZeta(wv, z);
+        double ts = use_wgc ? niseTsFromWgcZeta(wv, z) : niseTsFromBwZeta(wv, z);
+        double tp = use_wgc ? niseTpFromWgcZeta(wv, z) : niseTpFromBwZeta(wv, z);
         QString tp_s = (z < 1.0)
-            ? (QString::fromStdString(PRECISION.fmt(niseTpFromBwZeta(bw, z))) + " s")
+            ? (QString::fromStdString(PRECISION.fmt(tp)) + " s")
             : "N/A (ζ≥1)";
         plot_est_lbl->setText(QString("ζ ≈ %1   |   %OS ≈ %2%   |   ωn ≈ %3 r/s\nTs (±2%) ≈ %4 s   |   Tp ≈ %5")
             .arg(QString::fromStdString(PRECISION.fmt(z)))
