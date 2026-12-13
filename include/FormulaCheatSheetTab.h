@@ -67,6 +67,13 @@ static const std::vector<CheatSectionSpec> CHEAT_SECTIONS = {
      "Essential time-domain waveforms, Laplace transforms F(s), z-transforms F(z), and Final Value Theorem", {
         {"Step, Exponential & Damped Sinusoid Pairs", "\\mathcal{L}\\{M u(t)\\} = \\frac{M}{s}, \\quad \\mathcal{L}\\{e^{-at}\\} = \\frac{1}{s+a}, \\quad \\mathcal{L}\\{e^{-\\sigma_d t}\\cos(\\omega_d t)\\} = \\frac{s+\\sigma_d}{(s+\\sigma_d)^2 + \\omega_d^2}", "Core Laplace transform pairs.", "Nise Table 2.1"},
         {"Final Value Theorem (Continuous & Discrete)", "f(\\infty) = \\lim_{s\\to 0} s F(s) = \\lim_{z\\to 1} (z - 1) F(z)", "Finds steady-state output y_ss and error e_ss directly.", "Nise Sec. 7.2"}
+    }},
+    {"bode_plot_id", "10. Bode Margins, Open-Loop Plot Bridge & Experimental Step ID", Theme::ACCENT_PID.toStdString(),
+     "Gain/Phase margins, open-loop ω_gc & closed-loop ω_BW transient bridges, gain-shift stability, and step-plot (K, τ) ID", {
+        {"Phase Margin to Damping Ratio & Overshoot", "\\mathrm{PM} = \\tan^{-1}\\!\\left(\\frac{2\\zeta}{\\sqrt{-2\\zeta^2 + \\sqrt{1+4\\zeta^4}}}\\right) \\iff \\zeta = \\frac{\\sin(\\mathrm{PM})}{2\\sqrt{\\cos(\\mathrm{PM})}}", "Exact 2nd-order relationship between open-loop Phase Margin and closed-loop ζ.", "Nise Eq. (10.73)"},
+        {"Settling Time from Open-Loop ω_gc or Closed-Loop ω_BW", "\\omega_n = \\frac{\\omega_{gc}}{\\sqrt{\\sqrt{1+4\\zeta^4}-2\\zeta^2}} = \\frac{\\omega_{\\mathrm{BW}}}{\\sqrt{(1-2\\zeta^2)+\\sqrt{4\\zeta^4-4\\zeta^2+2}}}, \\quad T_s = \\frac{4}{\\zeta\\omega_n}", "Use ω_gc when given an open-loop Bode plot; use ω_BW when given closed-loop -3 dB bandwidth.", "Nise Sec. 10.7"},
+        {"Bode Gain Scaling & Low-ω Type-0 Error", "\\mathrm{GM}_{\\mathrm{new}} = \\mathrm{GM}_{K=1} - 20\\log_{10}(K), \\quad K_p = 10^{|L(0)|_{\\mathrm{dB}}/20}, \\quad e_{\\mathrm{ss}} = \\frac{1}{1 + K_p}", "Closed-loop stable (if OL stable) iff 20·log10(K) < GM_dB.", "Nise Ch. 10–11"},
+        {"Step-Plot Unity-FB Plant ID: G(s) = K / (τs² + a₁s + a₀)", "\\%OS = \\frac{y_{\\max}-y_{\\mathrm{ss}}}{y_{\\mathrm{ss}}}\\times 100\\%, \\quad K = \\frac{a_0 y_{\\mathrm{ss}}}{R_0 - y_{\\mathrm{ss}}}, \\quad \\tau = \\frac{a_1}{2\\zeta\\omega_n} = \\frac{a_0 + K}{\\omega_n^2}", "Identifies unknown (K, τ) directly from experimental step response readings.", "Final Exam Q1"}
     }}
 };
 
@@ -92,6 +99,7 @@ public:
         auto* tl = new QVBoxLayout(top_card);
         tl->setContentsMargins(12, 8, 12, 8);
         auto* th = new QLabel("Live Active System Equations, S.S.E. / Relative Error & Nise Specs (Synchronized from Tabs 1–4)");
+        th->setWordWrap(true);
         th->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_PID));
         live_row_a = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
         live_row_b = new MathFormulaWidget("", QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_INPUT), 10);
@@ -100,10 +108,13 @@ public:
         tl->addWidget(live_row_b);
         vl->addWidget(top_card);
 
-        // 2. Section Filter Bar + Keyword Search
+        // 2. Section Filter Bar + Keyword Search (Wraps cleanly on narrow windows)
         auto* filter_card = makeCard();
-        auto* fl = new QHBoxLayout(filter_card);
-        fl->setContentsMargins(10, 6, 10, 6);
+        auto* filter_vl = new QVBoxLayout(filter_card);
+        filter_vl->setContentsMargins(10, 6, 10, 6);
+        filter_vl->setSpacing(5);
+
+        auto* sec_flow = new FlowLayout(nullptr, 0, 6, 4);
         const std::vector<std::pair<std::string, QString>> sec_opts = {
             {"all", "All (9)"}, {"variables", "1. Variables"}, {"first_order", "2. 1st-Order"},
             {"second_order", "3. 2nd-Order"}, {"sse_relative_error", "4. S.S.E. & Rel Err"},
@@ -112,20 +123,31 @@ public:
         };
         for (const auto& [sk, sl] : sec_opts) {
             auto* b = makeActionBtn(sl, sk == "all" ? "#ffffff" : Theme::TEXT_SECONDARY, sk == "all" ? Theme::BG_KEY_ACCENT : Theme::BG_INPUT);
+            b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
             connect(b, &QPushButton::clicked, this, [this, sk]() { selectSection(sk); });
-            fl->addWidget(b);
+            sec_flow->addWidget(b);
             sec_btns[sk] = b;
         }
-        fl->addStretch();
-        auto* fl_lbl = new QLabel("Filter:"); fl_lbl->setStyleSheet("color: #94a3b8; font-weight: bold; border:none;");
-        search_edit = makeDarkEntry("", 140);
-        fl->addWidget(fl_lbl);
-        fl->addWidget(search_edit);
+        filter_vl->addLayout(sec_flow);
+
+        auto* search_row = new QHBoxLayout();
+        search_row->setContentsMargins(0, 0, 0, 0);
+        search_row->setSpacing(6);
+        auto* fl_lbl = new QLabel("Filter:");
+        fl_lbl->setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: bold; border:none;");
+        search_edit = makeDarkEntry("", 90);
+        search_edit->setPlaceholderText("Search formulas, symbols, Nise equations, or assignments...");
+        search_row->addWidget(fl_lbl);
+        search_row->addWidget(search_edit, 1);
+        filter_vl->addLayout(search_row);
         vl->addWidget(filter_card);
 
         // 3. Scrollable LaTeX Sections Container
         auto* scroll = new QScrollArea();
         scroll->setWidgetResizable(true);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        scroll->setMinimumWidth(260);
         scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2;").arg(Theme::BG_WINDOW, Theme::BORDER_PANEL));
         auto* body = new QWidget();
         sections_layout = new QVBoxLayout(body);
@@ -192,12 +214,15 @@ public:
             auto* scard = makeCard();
             auto* sl = new QVBoxLayout(scard);
             sl->setContentsMargins(12, 8, 12, 8);
-            auto* shdr = new QHBoxLayout();
+            auto* shdr = new FlowLayout(nullptr, 0, 12, 2);
             auto* st = new QLabel(QString::fromStdString(sec.title));
+            st->setWordWrap(true);
             st->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(QString::fromStdString(sec.accent)));
             auto* ssub = new QLabel(QString::fromStdString(sec.subtitle));
+            ssub->setWordWrap(true);
             ssub->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
-            shdr->addWidget(st); shdr->addStretch(); shdr->addWidget(ssub);
+            shdr->addWidget(st);
+            shdr->addWidget(ssub);
             sl->addLayout(shdr);
 
             for (size_t idx = 0; idx < matched.size(); ++idx) {
@@ -208,15 +233,23 @@ public:
                 auto* rl = new QHBoxLayout(rf);
                 rl->setContentsMargins(10, 5, 10, 5);
 
-                auto* left_b = new QVBoxLayout();
+                auto* left_w_box = new QWidget();
+                left_w_box->setMinimumWidth(130);
+                left_w_box->setMaximumWidth(220);
+                left_w_box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+                left_w_box->setStyleSheet("background: transparent; border: none;");
+                auto* left_b = new QVBoxLayout(left_w_box);
+                left_b->setContentsMargins(0, 0, 0, 0);
+                left_b->setSpacing(2);
                 auto* ll = new QLabel(QString::fromStdString(it.label));
-                ll->setFixedWidth(230);
                 ll->setWordWrap(true);
                 ll->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
                 auto* bl = new QLabel(QString::fromStdString(it.badge));
+                bl->setWordWrap(true);
                 bl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-size: 9px; border:none;");
-                left_b->addWidget(ll); left_b->addWidget(bl);
-                rl->addLayout(left_b);
+                left_b->addWidget(ll);
+                left_b->addWidget(bl);
+                rl->addWidget(left_w_box);
 
                 auto* mw = new MathFormulaWidget(QString::fromStdString(it.latex), QColor(QString::fromStdString(sec.accent)), QColor(rbg), 11);
                 rl->addWidget(mw, 1);

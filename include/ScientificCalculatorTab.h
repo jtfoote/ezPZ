@@ -987,6 +987,9 @@ public:
     QVBoxLayout* fn_cards_layout;
     QLabel* live_vars_lbl;
     bool show_latex_preview = true;
+    QFrame* formula_panel_card = nullptr;
+    QPushButton* toggle_formulas_btn = nullptr;
+    bool show_formula_panel = true;
 
     QScrollArea* expr_scroll = nullptr;
 
@@ -1011,13 +1014,22 @@ public:
 
         auto* expr_card = makeCard();
         auto* expr_l = new QVBoxLayout(expr_card);
-        auto* hdr = new QHBoxLayout();
-        auto* title = new QLabel("Scientific Calculator  •  LaTeX Input & Formula Sheet Solver");
+        auto* hdr = new FlowLayout(nullptr, 0, 6, 4);
+        auto* title = new QLabel("Scientific Calculator • LaTeX & Solver");
         title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
         auto* ltx_btn = makeActionBtn("LaTeX View: ON", Theme::ACCENT_PID);
         auto* add_btn = makeActionBtn("+ Add Line (Enter)", Theme::ACCENT_ZERO);
         auto* clr_btn = makeActionBtn("Clear All", Theme::TEXT_SECONDARY);
-        hdr->addWidget(title); hdr->addStretch(); hdr->addWidget(ltx_btn); hdr->addWidget(add_btn); hdr->addWidget(clr_btn);
+        toggle_formulas_btn = makeActionBtn("Formulas ▸", Theme::ACCENT_LOCUS);
+        toggle_formulas_btn->setToolTip("Show or hide the Formula Sheet Functions sidebar");
+        for (auto* b : {ltx_btn, add_btn, clr_btn, toggle_formulas_btn}) {
+            b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        }
+        hdr->addWidget(title);
+        hdr->addWidget(ltx_btn);
+        hdr->addWidget(add_btn);
+        hdr->addWidget(clr_btn);
+        hdr->addWidget(toggle_formulas_btn);
         expr_l->addLayout(hdr);
 
         expr_scroll = new QScrollArea();
@@ -1037,13 +1049,13 @@ public:
         bcl->setContentsMargins(10, 6, 10, 6);
         bcl->setSpacing(4);
 
-        auto* bc_hdr = new QHBoxLayout();
+        auto* bc_hdr = new FlowLayout(nullptr, 0, 8, 2);
         auto* bc_title = new QLabel("Base Converter  (DEC ⇄ HEX ⇄ OCT ⇄ BIN)");
         bc_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
         auto* bc_hint = new QLabel("Inline: 0xFF, 0b1010, 0o77, hex(x), bin(x), oct(x), base(x)");
+        bc_hint->setWordWrap(true);
         bc_hint->setStyleSheet("color: #64748b; font-family: Monospace; font-size: 10px; border:none;");
         bc_hdr->addWidget(bc_title);
-        bc_hdr->addStretch();
         bc_hdr->addWidget(bc_hint);
         bcl->addLayout(bc_hdr);
 
@@ -1183,36 +1195,46 @@ public:
         left_l->addWidget(pad_card, 2);
 
         // Right Column: Formula Sheet Functions Browser (Plug & Solve)
-        auto* right_card = makeCard();
-        right_card->setMinimumWidth(420);
-        auto* right_l = new QVBoxLayout(right_card);
-        auto* rt = new QLabel("Formula Sheet Functions (Click to Insert & Solve)");
-        rt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_PID));
-        right_l->addWidget(rt);
+        formula_panel_card = makeCard();
+        formula_panel_card->setMinimumWidth(250);
+        auto* right_l = new QVBoxLayout(formula_panel_card);
 
-        auto* cat_row1 = new QHBoxLayout();
-        auto* cat_row2 = new QHBoxLayout();
-        const std::vector<std::tuple<std::string, QString, QHBoxLayout*>> cats = {
-            {"all", "All", cat_row1}, {"zeta", "Solve ζ", cat_row1}, {"wn_wd", "Solve ωn/ωd", cat_row1}, {"transient", "2nd-Order Specs", cat_row1}, {"bode", "Bode / Freq", cat_row1},
-            {"first_order", "1st-Order", cat_row2}, {"rl_approx", "Root Locus / 5×", cat_row2}, {"pid_ess", "PID & e_ss", cat_row2}, {"discrete", "z-Domain", cat_row2}
+        auto* rt_hdr = new QHBoxLayout();
+        rt_hdr->setContentsMargins(0, 0, 0, 0);
+        auto* rt = new QLabel("Formula Sheet Functions");
+        rt->setWordWrap(true);
+        rt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_PID));
+        auto* hide_panel_btn = makeActionBtn("Hide ▸", Theme::TEXT_SECONDARY, Theme::BG_INPUT);
+        hide_panel_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        rt_hdr->addWidget(rt, 1);
+        rt_hdr->addWidget(hide_panel_btn);
+        right_l->addLayout(rt_hdr);
+
+        auto* cat_flow = new FlowLayout(nullptr, 0, 5, 4);
+        const std::vector<std::pair<std::string, QString>> cats = {
+            {"all", "All"}, {"zeta", "Solve ζ"}, {"wn_wd", "Solve ωn/ωd"},
+            {"transient", "2nd-Order Specs"}, {"bode", "Bode / Freq"},
+            {"first_order", "1st-Order"}, {"rl_approx", "Root Locus / 5×"},
+            {"pid_ess", "PID & e_ss"}, {"discrete", "z-Domain"}
         };
-        for (const auto& [ck, cl, bar] : cats) {
+        for (const auto& [ck, cl] : cats) {
             auto* b = makeActionBtn(cl, ck == "all" ? "#ffffff" : Theme::TEXT_SECONDARY, ck == "all" ? Theme::BG_KEY_ACCENT : Theme::BG_INPUT);
+            b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
             connect(b, &QPushButton::clicked, this, [this, ck]() { selectFormulaCategory(ck); });
-            bar->addWidget(b);
+            cat_flow->addWidget(b);
             cat_btns[ck] = b;
         }
-        right_l->addLayout(cat_row1);
-        right_l->addLayout(cat_row2);
+        right_l->addLayout(cat_flow);
 
         auto* s_row = new QHBoxLayout();
-        auto* sl = new QLabel("Filter Formulas:"); sl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        formula_search_edit = makeDarkEntry("", 120);
+        auto* sl = new QLabel("Filter:"); sl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+        formula_search_edit = makeDarkEntry("", 90);
         s_row->addWidget(sl); s_row->addWidget(formula_search_edit, 1);
         right_l->addLayout(s_row);
 
         auto* fn_scroll = new QScrollArea();
         fn_scroll->setWidgetResizable(true);
+        fn_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         fn_scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
         auto* fn_body = new QWidget();
         fn_cards_layout = new QVBoxLayout(fn_body);
@@ -1222,16 +1244,38 @@ public:
         right_l->addWidget(fn_scroll, 1);
 
         live_vars_lbl = new QLabel();
+        live_vars_lbl->setWordWrap(true);
         live_vars_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 6px; border-radius: 4px;")
                                      .arg(Theme::BG_INPUT, Theme::ACCENT_ZERO));
         right_l->addWidget(live_vars_lbl);
 
+        left_w->setMinimumWidth(290);
         splitter->addWidget(left_w);
-        splitter->addWidget(right_card);
+        splitter->addWidget(formula_panel_card);
+        splitter->setChildrenCollapsible(false);
+        splitter->setHandleWidth(6);
         splitter->setStretchFactor(0, 1);
         splitter->setStretchFactor(1, 0);
+        splitter->setSizes({640, 380});
 
         // Connections
+        auto setFormulaSidebarVisible = [this](bool vis) {
+            show_formula_panel = vis;
+            if (formula_panel_card) formula_panel_card->setVisible(vis);
+            if (toggle_formulas_btn) {
+                toggle_formulas_btn->setText(vis ? "Formulas ▸" : "◂ Formulas");
+            }
+            QTimer::singleShot(0, this, [this]() { evaluateAll(); });
+        };
+        connect(toggle_formulas_btn, &QPushButton::clicked, this, [this, setFormulaSidebarVisible]() {
+            setFormulaSidebarVisible(!show_formula_panel);
+        });
+        connect(hide_panel_btn, &QPushButton::clicked, this, [setFormulaSidebarVisible]() {
+            setFormulaSidebarVisible(false);
+        });
+        connect(splitter, &QSplitter::splitterMoved, this, [this](int, int) {
+            evaluateAll();
+        });
         connect(ltx_btn, &QPushButton::clicked, this, [this, ltx_btn]() {
             show_latex_preview = !show_latex_preview;
             ltx_btn->setText(show_latex_preview ? "LaTeX View: ON" : "LaTeX View: OFF");
@@ -1367,10 +1411,11 @@ public:
 
                 auto* btn = new QPushButton(kspec.label);
                 btn->setCursor(Qt::PointingHandCursor);
-                btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-                btn->setMinimumHeight(38);
+                btn->setToolTip(kspec.token);
+                btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+                btn->setMinimumHeight(36);
                 btn->setStyleSheet(QString(
-                    "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
+                    "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; min-width: 0px; padding: 2px 3px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
                     "QPushButton:hover { background-color: #2d3b54; }"
                 ).arg(bg, fg, Theme::BORDER_INPUT));
 
@@ -1426,15 +1471,18 @@ public:
 
             auto* top_r = new QHBoxLayout();
             auto* tl = new QLabel(QString::fromStdString(spec.title));
+            tl->setWordWrap(true);
             tl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
             auto* ins_btn = makeActionBtn("Insert ➔", Theme::ACCENT_PID);
+            ins_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
             auto* info_b  = new InfoBadgeButton(QString::fromStdString(spec.name + spec.signature_hint),
                                                 QString::fromStdString(spec.description + "\n\nExample: " + spec.call_template),
                                                 QString::fromStdString(spec.ref_badge));
-            top_r->addWidget(tl); top_r->addStretch(); top_r->addWidget(ins_btn); top_r->addWidget(info_b);
+            top_r->addWidget(tl, 1); top_r->addWidget(ins_btn); top_r->addWidget(info_b);
             cl->addLayout(top_r);
 
             auto* sig_l = new QLabel(QString::fromStdString(spec.name + spec.signature_hint));
+            sig_l->setWordWrap(true);
             sig_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
             cl->addWidget(sig_l);
 
