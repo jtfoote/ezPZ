@@ -74,7 +74,7 @@ public:
         auto* poly_hdr = new QHBoxLayout();
         auto* title_l = new QLabel("Plant  G(s) = Num(s) / Den(s)");
         title_l->setStyleSheet(QString("color: %1; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
-        auto* solve_btn = makeActionBtn("Solve Zeros & Poles ➔", Theme::ACCENT_PID);
+        auto* solve_btn = makeActionBtn("Solve", Theme::ACCENT_PID);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         poly_hdr->addWidget(title_l, 1); poly_hdr->addWidget(solve_btn);
         poly_l->addLayout(poly_hdr);
@@ -121,13 +121,12 @@ public:
         left_v->addWidget(poly_card);
 
         // 2. Controller / Compensator Gc(s) Block (Poles, Zeros, Gain Kc & Enable Toggle)
-        comp_card = new CompensatorConfigCard();
+        comp_card = new UnifiedControllerCard();
         left_v->addWidget(comp_card);
         comp_card->onChanged = [this]() {
             if (updating_ui) return;
             comp_card->syncToModelS(model);
-            model->syncCompensatorToPidGains(); // <-- Converts Gc(s) into Kp, Ki, Kd for Time Domain!
-            if (model->comp_enabled_s && chk_ghost_rl && !chk_ghost_rl->isChecked()) {
+            if (model->isControllerEnabledS() && chk_ghost_rl && !chk_ghost_rl->isChecked()) {
                 updating_ui = true;
                 chk_ghost_rl->setChecked(true);
                 updating_ui = false;
@@ -220,6 +219,7 @@ public:
         chk_2nd_order->setToolTip("Toggle 2nd-Order Dominance Overlay (σd Boundary, Dominant Pair Rings, & Dipoles)");
         chk_2nd_order->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px;").arg(Theme::ACCENT_ASYMP));
         auto* rl_params_btn = makeActionBtn("Design Parameters...", Theme::ACCENT_ZERO);
+        comp_card->setSynthesizerCallback([rl_params_btn]() {rl_params_btn->click();});
         d_row->addWidget(chk_2nd_order);
         d_row->addWidget(rl_params_btn);
         d_row->addStretch();
@@ -272,7 +272,7 @@ public:
         auto* res_hdr = new QHBoxLayout();
         auto* res_title = new QLabel("Evaluation Results");
         res_title->setStyleSheet(QString("color: %1; font-weight: bold; border: none;").arg(Theme::TEXT_PRIMARY));
-        auto* send_btn = makeActionBtn("Send Gain K → PID Simulator ➔", Theme::ACCENT_PID);
+        auto* send_btn = makeActionBtn("Send Gain to Sim", Theme::ACCENT_PID);
         send_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         res_hdr->addWidget(res_title); res_hdr->addStretch(); res_hdr->addWidget(send_btn);
         res_l->addLayout(res_hdr);
@@ -439,17 +439,10 @@ public:
                 // Send fixed_k0 to PID Simulator and sync tabs
                 if (onSendGainToPid) onSendGainToPid(fixed_k0);
             } else {
-                // If user is in Vary Pole mode with no real poles, don't accidentally send K
                 if (locus_param_combo && locus_param_combo->currentIndex() == 1 && vary_idx < 0) return;
-
-                if (model->comp_enabled_s) {
-                    model->c_gain = last_gain;
-                    model->syncCompensatorToPidGains();
-                    if (comp_card) comp_card->loadFromModelS(model);
-                    if (onSendGainToPid) onSendGainToPid(model->kp);
-                } else {
-                    if (onSendGainToPid) onSendGainToPid(last_gain);
-                }
+                model->applyRootLocusLoopGainS(last_gain);
+                if (comp_card) comp_card->loadFromModelS(model);
+                if (onSendGainToPid) onSendGainToPid(last_gain);
             }
         });
 
@@ -546,6 +539,10 @@ public:
             model->kp = ans.solved.at("kp");
             model->ki = ans.solved.at("ki");
             model->kd = ans.solved.at("kd");
+            model->setControllerEnabledS(true);
+            model->ctrl_view_mode_s = 0;
+            model->syncPidGainsToCompensator();
+            if (comp_card) comp_card->loadFromModelS(model);
             // Overlay designed specs on the s-plane canvas
             edit_zeta_spec->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("zeta"))));
             chk_zeta_spec->setChecked(true);
@@ -584,6 +581,8 @@ public:
                     model->c_gain = comp.k_c;
                     model->c_num_str = formatPolynomialFromRoots(model->c_zeros, "s");
                     model->c_den_str = formatPolynomialFromRoots(model->c_poles, "s");
+                    model->setControllerEnabledS(true);
+                    model->ctrl_view_mode_s = 1;
                     model->syncCompensatorToPidGains(); // <-- Syncs Kp, Ki, Kd to Time Domain tab!
                     model->test_point = comp.s_target;
 
@@ -606,6 +605,7 @@ public:
                 // 2. On Disable / Reset Compensator Gc(s):
                 [this]() {
                     model->comp_enabled_s = false;
+                    model->setControllerEnabledS(false);
                     updating_ui = true;
                     if (comp_card) comp_card->loadFromModelS(model);
                     if (chk_ghost_rl) chk_ghost_rl->setChecked(false);

@@ -6,11 +6,12 @@
 // Engine 8 & Tab 9: Routh-Hurwitz Array Constructor, Special Cases & K-Solver
 // =============================================================================
 struct RouthRow {
-    std::string label;           // e.g. "s^4", "s^3", ..., "s^0"
+    std::string label;                  // e.g. "s^4", "s^3", ..., "s^0"
     int degree = 0;
     std::vector<double> vals;
-    std::string special_note;    // "", "Case 1 (0 -> eps)", "Case 2 (Row of 0s -> dA/ds)"
-    std::vector<std::string> sym_vals; // Symbolic formula in K for each cell
+    std::string special_note;           // "", "Case 1 (0 -> eps)", "Case 2 (Row of 0s -> dA/ds)"
+    std::vector<std::string> sym_vals;  // Plain-text symbolic formula in K for each cell
+    std::vector<std::string> sym_latex; // LaTeX symbolic formula (\frac{...}{...}) in K for each cell
     bool sign_changed = false;
 };
 
@@ -109,7 +110,7 @@ public:
         res.exact_roots = solvePolynomialRoots(c_poly);
 
         for (const auto& rt : res.exact_roots) {
-            if ( std::abs(rt.real()) <= 1e-4 ) {
+            if (std::abs(rt.real()) <= 1e-4) {
                 res.jw_poles++;
                 res.jw_roots.push_back(rt);
             } else if (rt.real() > 1e-4) {
@@ -160,7 +161,7 @@ public:
                 }
                 if (res.aux_poly_latex.empty()) {
                     res.aux_poly_latex = "A(s) = " + formatPolyLatexFromRealCoeffs(aux_full, "s") + " = 0";
-                    std::vector<double> d_aux( std::max(1, aux_deg), 0.0 );
+                    std::vector<double> d_aux(std::max(1, aux_deg), 0.0);
                     for (int p = aux_deg; p >= 1; --p) {
                         d_aux[aux_deg - p] = aux_full[aux_deg - p] * double(p);
                     }
@@ -173,7 +174,7 @@ public:
                 res.rows[r].special_note = "Case 1: First Col 0 -> Replaced by +ε";
             }
 
-            // Now compute row r + 1 using standard Routh determinant rule
+            // Compute row r + 1 using standard Routh determinant rule
             double piv = res.rows[r].vals[0];
             if (std::abs(piv) < 1e-12) piv = EPS_SUB;
 
@@ -187,11 +188,11 @@ public:
             }
         }
 
-        // Check final row s^0 for Case 2 / Case 1
+        // Check final row s^0 for s = 0 root
         if (n >= 1 && std::abs(res.rows[n].vals[0]) < 1e-8) {
             if (res.rows[n - 1].degree == 1) {
                 res.has_aux_case = true;
-                res.rows[n].special_note = "s=0 Root (Constant Term a_0 = 0)";
+                res.rows[n].special_note = "s = 0 Root (Constant Term a_0 = 0)";
             }
         }
 
@@ -239,7 +240,6 @@ public:
             return true;
         };
 
-        // Build non-uniform K test grid covering negative and positive K across 7 decades
         std::vector<double> k_grid;
         k_grid.push_back(0.0);
         for (int i = -160; i <= 220; ++i) {
@@ -258,7 +258,6 @@ public:
             double k1 = k_grid[i - 1], k2 = k_grid[i];
             bool st2 = isStableAtK(k2);
             if (st2 != prev_st) {
-                // Bisect in [k1, k2] to find exact K_crit boundary
                 double lo = k1, hi = k2;
                 bool st_lo = prev_st;
                 for (int it = 0; it < 42; ++it) {
@@ -268,7 +267,6 @@ public:
                 }
                 double k_crit = 0.5 * (lo + hi);
 
-                // Find corresponding jw oscillation frequency at k_crit
                 Poly cp;
                 for (double v : evalPolyAtK(k_crit)) cp.emplace_back(v, 0.0);
                 auto rts = solvePolynomialRoots(cp);
@@ -317,7 +315,18 @@ public:
     {
         bool has_k = false;
         for (double v : pk) if (std::abs(v) > 1e-10) { has_k = true; break; }
-        int n = static_cast<int>(p0.size()) - 1;
+
+        // Trim leading zeros where BOTH p0 and pk vanish so row count matches buildRouthArray
+        size_t start_idx = 0;
+        while (start_idx + 1 < p0.size() &&
+               std::abs(p0[start_idx]) < 1e-12 &&
+               std::abs(pk[start_idx]) < 1e-12) {
+            ++start_idx;
+        }
+        std::vector<double> p0_t(p0.begin() + start_idx, p0.end());
+        std::vector<double> pk_t(pk.begin() + start_idx, pk.end());
+
+        int n = static_cast<int>(p0_t.size()) - 1;
         if (n < 0 || static_cast<int>(res.rows.size()) != n + 1) return;
 
         int num_cols = (n + 2) / 2;
@@ -325,7 +334,7 @@ public:
 
         for (int i = 0; i <= n; ++i) {
             int r = i % 2, c = i / 2;
-            Poly cell_p = {Complex(pk[i], 0.0), Complex(p0[i], 0.0)}; // pk*K + p0
+            Poly cell_p = {Complex(pk_t[i], 0.0), Complex(p0_t[i], 0.0)}; // pk*K + p0
             srows[r][c] = SymRat(cell_p);
         }
 
@@ -342,11 +351,14 @@ public:
 
         for (int r = 0; r <= n; ++r) {
             res.rows[r].sym_vals.resize(num_cols);
+            res.rows[r].sym_latex.resize(num_cols);
             for (int c = 0; c < num_cols; ++c) {
-                if (has_k && !srows[r][c].isConstant()) {
-                    res.rows[r].sym_vals[c] = srows[r][c].toString("K");
+                if (has_k) {
+                    res.rows[r].sym_latex[c] = srows[r][c].toLatex("K");
+                    res.rows[r].sym_vals[c]  = srows[r][c].isConstant() ? "" : srows[r][c].toString("K");
                 } else {
-                    res.rows[r].sym_vals[c] = "";
+                    res.rows[r].sym_latex[c] = "";
+                    res.rows[r].sym_vals[c]  = "";
                 }
             }
         }
@@ -364,6 +376,10 @@ public:
     QFrame* verdict_banner;
     QLabel *banner_title, *banner_right, *banner_sub;
     QLabel *stat_rhp, *stat_lhp, *stat_jw, *stat_krange;
+
+    QFrame* cell_mode_seg = nullptr;
+    QPushButton *view_sym_btn = nullptr, *view_num_btn = nullptr;
+    bool show_symbolic_cells = true;
 
     QWidget* table_container;
     QGridLayout* routh_grid;
@@ -390,26 +406,26 @@ public:
         cl->setContentsMargins(10, 8, 10, 8);
         cl->setSpacing(5);
 
-        auto* t1 = new QLabel("1. Characteristic Equation  1 + K·G(s)H(s) = 0  or  P(s; K) = 0");
+        auto* t1 = new QLabel("Characteristic Equation  P(s; K) = 0");
         t1->setWordWrap(true);
-        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
         cl->addWidget(t1);
 
         source_combo = new QComboBox();
         source_combo->setMinimumWidth(140);
         source_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         source_combo->addItems({
-            "Synced Closed-Loop:  Den(s) + K · Num(s) = 0  (from Plant G(s)H(s))",
-            "Synced Active PID Loop:  1 + C_PID(s)G(s)H(s) = 0",
-            "Custom Symbolic Characteristic Polynomial P(s; K) = 0"
+            "Synced Root Locus Loop:  Den(s) + K · Num(s) = 0",
+            "Synced Active Closed-Loop:  1 + C(s)G(s)H(s) = 0",
+            "Custom Symbolic Polynomial:  P(s; K) = 0"
         });
-        source_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 4px; font-weight: bold; font-size: 11px;")
-                                    .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        source_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 4px 6px; font-weight: bold; font-size: 11px;")
+                                    .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
         cl->addWidget(source_combo);
 
         auto* p_row1 = new QHBoxLayout();
         auto* p_lbl = new QLabel("P(s; K) =");
-        p_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
+        p_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
         custom_poly_edit = makeDarkEntry("s^4 + 6s^3 + 21s^2 + (26 + K)s + 6K");
         p_row1->addWidget(p_lbl);
         p_row1->addWidget(custom_poly_edit, 1);
@@ -417,9 +433,9 @@ public:
 
         auto* p_row2 = new QHBoxLayout();
         auto* k_lbl = new QLabel("Eval @ K =");
-        k_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-weight: bold; border:none;");
+        k_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
         k_eval_edit = makeDarkEntry("10.0", 65);
-        auto* solve_btn = makeActionBtn("Build Routh Table ➔", "#0b0e14", Theme::ACCENT_PID);
+        auto* solve_btn = makeActionBtn("Build Routh Array", Theme::ACCENT_PID);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         p_row2->addWidget(k_lbl);
         p_row2->addWidget(k_eval_edit);
@@ -427,10 +443,10 @@ public:
         p_row2->addWidget(solve_btn);
         cl->addLayout(p_row2);
 
-        // Quick Textbook Presets Row (Wraps cleanly onto 2 lines when narrow)
+        // Quick Textbook Presets Row
         auto* pr_row = new FlowLayout(nullptr, 0, 6, 4);
         auto* pr_lbl = new QLabel("Presets:");
-        pr_lbl->setStyleSheet("color: #64748b; font-size: 10px; font-weight: bold; border:none;");
+        pr_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
         pr_row->addWidget(pr_lbl);
 
         for (const auto& [b_txt, poly_str, k_str] : std::vector<std::tuple<QString, QString, QString>>{
@@ -439,10 +455,11 @@ public:
             {"Case 2: Row of Zeros (A(s))", "s^5 + 2s^4 + 24s^3 + 48s^2 - 25s - 50", "1.0"},
             {"Sustained jω Osc", "s^3 + 2s^2 + 4s + 8", "1.0"}
         }) {
-            auto* b = makeActionBtn(b_txt, Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+            auto* b = makeActionBtn(b_txt, Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
             connect(b, &QPushButton::clicked, this, [this, poly_str, k_str]() {
                 updating_ui = true;
                 source_combo->setCurrentIndex(2);
+                model->routh_custom_poly = poly_str.toStdString();
                 custom_poly_edit->setText(poly_str);
                 k_eval_edit->setText(k_str);
                 updating_ui = false;
@@ -462,7 +479,7 @@ public:
         tl->setContentsMargins(10, 8, 10, 8);
         tl->setSpacing(6);
 
-        auto* t2 = new QLabel("2. Routh-Hurwitz Stability Verdict, Pole Distribution & K-Limits");
+        auto* t2 = new QLabel("Stability Verdict, Pole Distribution & K-Limits");
         t2->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
         t2->setWordWrap(true);
         tl->addWidget(t2);
@@ -471,7 +488,7 @@ public:
         auto* bl = new QVBoxLayout(verdict_banner);
         bl->setContentsMargins(10, 6, 10, 6);
         auto* btop = new QHBoxLayout();
-        banner_title = new QLabel("✔ ASYMPTOTICALLY STABLE");
+        banner_title = new QLabel("BIBO STABLE");
         banner_right = new QLabel("0 Sign Changes");
         btop->addWidget(banner_title); btop->addStretch(); btop->addWidget(banner_right);
         banner_sub = new QLabel();
@@ -483,19 +500,19 @@ public:
         auto* sgrid = new QGridLayout();
         auto makeStat = [&](int r, int c, const QString& title, QLabel*& out, const QString& col) {
             auto* b = makeCard();
-            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; padding: 5px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 3px; padding: 5px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
             auto* vl = new QVBoxLayout(b);
             vl->setContentsMargins(6, 4, 6, 4);
-            auto* l = new QLabel(title); l->setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: bold; border:none;");
+            auto* l = new QLabel(title); l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
             out = new QLabel("—"); out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(col));
             l->setWordWrap(true); out->setWordWrap(true);
             vl->addWidget(l); vl->addWidget(out);
             sgrid->addWidget(b, r, c);
         };
-        makeStat(0, 0, "RHP UNSTABLE POLES (Sign Flip Count)", stat_rhp, Theme::ACCENT_POLE);
-        makeStat(0, 1, "LHP STABLE POLES (Re(s) < 0)",         stat_lhp, Theme::ACCENT_ZERO);
-        makeStat(1, 0, "jω-AXIS MARGINAL ROOTS (Re(s) = 0)",   stat_jw,  Theme::ACCENT_PID);
-        makeStat(1, 1, "CRITICAL GAIN K_crit & ω_osc",         stat_krange, Theme::ACCENT_LOCUS);
+        makeStat(0, 0, "RHP UNSTABLE POLES (Sign Flips)", stat_rhp, Theme::ACCENT_POLE);
+        makeStat(0, 1, "LHP STABLE POLES (Re(s) < 0)",    stat_lhp, Theme::ACCENT_ZERO);
+        makeStat(1, 0, "jω-AXIS MARGINAL ROOTS",          stat_jw,  Theme::ACCENT_PID);
+        makeStat(1, 1, "CRITICAL GAIN K_crit & ω_osc",    stat_krange, Theme::ACCENT_LOCUS);
         tl->addLayout(sgrid);
 
         aux_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 10);
@@ -504,7 +521,7 @@ public:
 
         roots_list_lbl = new QLabel();
         roots_list_lbl->setWordWrap(true);
-        roots_list_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 6px; border-radius: 4px; border: 1px solid %3;")
+        roots_list_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 6px; border-radius: 3px; border: 1px solid %3;")
                                       .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
         verdict_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         roots_list_lbl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -512,49 +529,107 @@ public:
         left_v->addWidget(tel_card);
         left_v->addStretch(1);
 
-        // Right Panel: Interactive Routh-Hurwitz Array Table
+        // Right Panel: Interactive Routh-Hurwitz Array Table + Segmented Symbolic/Numeric Toggle
         auto* right_card = makeCard();
         auto* rl = new QVBoxLayout(right_card);
         rl->setContentsMargins(12, 10, 12, 10);
-        auto* rt = new QLabel("Routh-Hurwitz Array  (Col 1 Highlighted for Sign Changes)");
+
+        auto* r_hdr = new QHBoxLayout();
+        auto* rt = new QLabel("Routh-Hurwitz Array");
         rt->setWordWrap(true);
         rt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
-        rl->addWidget(rt);
+
+        cell_mode_seg = new QFrame();
+        cell_mode_seg->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 3px; }")
+                                     .arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+        auto* seg_l = new QHBoxLayout(cell_mode_seg);
+        seg_l->setContentsMargins(1, 1, 1, 1);
+        seg_l->setSpacing(1);
+        view_sym_btn = new QPushButton("Symbolic K (LaTeX)");
+        view_num_btn = new QPushButton("Evaluated @ K");
+        for (auto* b : {view_sym_btn, view_num_btn}) {
+            b->setCursor(Qt::PointingHandCursor);
+            b->setFixedHeight(22);
+        }
+        seg_l->addWidget(view_sym_btn);
+        seg_l->addWidget(view_num_btn);
+
+        r_hdr->addWidget(rt);
+        r_hdr->addStretch(1);
+        r_hdr->addWidget(cell_mode_seg);
+        rl->addLayout(r_hdr);
+        refreshCellModeButtonsStyle();
 
         auto* scroll = new QScrollArea();
         scroll->setWidgetResizable(true);
-        scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 6px;").arg(Theme::BG_PLOT, Theme::BORDER_PANEL));
+        scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 4px;").arg(Theme::BG_PLOT, Theme::BORDER_PANEL));
         table_container = new QWidget();
         routh_grid = new QGridLayout(table_container);
         routh_grid->setAlignment(Qt::AlignTop | Qt::AlignLeft);
         routh_grid->setContentsMargins(14, 12, 14, 12);
-        routh_grid->setHorizontalSpacing(14);
+        routh_grid->setHorizontalSpacing(12);
         routh_grid->setVerticalSpacing(6);
         scroll->setWidget(table_container);
         rl->addWidget(scroll, 1);
 
         configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
 
-        connect(source_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-            if (!updating_ui) evaluateCurrent();
+        connect(source_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+            if (updating_ui) return;
+            if (idx == 2) {
+                updating_ui = true;
+                custom_poly_edit->setText(QString::fromStdString(model->routh_custom_poly));
+                updating_ui = false;
+            }
+            evaluateCurrent();
         });
         connect(solve_btn, &QPushButton::clicked, this, [this]() { evaluateCurrent(); });
-        connect(custom_poly_edit, &QLineEdit::textEdited, this, [this](const QString&) {
-         if (source_combo->currentIndex() != 2) {
-             updating_ui = true;
-             source_combo->setCurrentIndex(2);
-             updating_ui = false;
-         }
-     });
+        connect(custom_poly_edit, &QLineEdit::textEdited, this, [this](const QString& txt) {
+            if (source_combo->currentIndex() == 2) {
+                model->routh_custom_poly = txt.toStdString();
+            }
+        });
+        connect(custom_poly_edit, &QLineEdit::returnPressed, this, [this]() { evaluateCurrent(); });
         connect(k_eval_edit, &QLineEdit::editingFinished, this, [this]() { evaluateCurrent(); });
+
+        connect(view_sym_btn, &QPushButton::clicked, this, [this]() {
+            if (!show_symbolic_cells) {
+                show_symbolic_cells = true;
+                refreshCellModeButtonsStyle();
+                evaluateCurrent();
+            }
+        });
+        connect(view_num_btn, &QPushButton::clicked, this, [this]() {
+            if (show_symbolic_cells) {
+                show_symbolic_cells = false;
+                refreshCellModeButtonsStyle();
+                evaluateCurrent();
+            }
+        });
 
         loadFromModel();
     }
 
+    void refreshCellModeButtonsStyle() {
+        if (!view_sym_btn || !view_num_btn) return;
+        QString act_ss = QString(
+            "QPushButton { background-color: %1; color: %2; border: none; border-radius: 2px; padding: 0px 9px; font-size: 10px; font-weight: bold; }"
+        ).arg(Theme::BG_KEY_NUM, Theme::TEXT_PRIMARY);
+        QString idle_ss = QString(
+            "QPushButton { background-color: transparent; color: %1; border: none; border-radius: 2px; padding: 0px 9px; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { color: %2; }"
+        ).arg(Theme::TEXT_MUTED, Theme::TEXT_SECONDARY);
+        view_sym_btn->setStyleSheet(show_symbolic_cells ? act_ss : idle_ss);
+        view_num_btn->setStyleSheet(!show_symbolic_cells ? act_ss : idle_ss);
+    }
+
     void loadFromModel() {
         updating_ui = true;
-        source_combo->setCurrentIndex(std::clamp(model->routh_mode, 0, 2));
-        custom_poly_edit->setText(QString::fromStdString(model->routh_custom_poly));
+        int m = std::clamp(model->routh_mode, 0, 2);
+        source_combo->setCurrentIndex(m);
+        if (m == 2) {
+            custom_poly_edit->setText(QString::fromStdString(model->routh_custom_poly));
+        }
         k_eval_edit->setText(QString::fromStdString(model->routh_k_eval));
         updating_ui = false;
         evaluateCurrent();
@@ -562,16 +637,24 @@ public:
 
     void evaluateCurrent() {
         if (updating_ui) return;
-        model->routh_mode        = source_combo->currentIndex();
-        model->routh_custom_poly = custom_poly_edit->text().toStdString();
-        model->routh_k_eval      = k_eval_edit->text().toStdString();
         int mode = source_combo->currentIndex();
-        double k_val = parseNumericInput(k_eval_edit->text().toStdString(), 1.0);
+        model->routh_mode   = mode;
+        model->routh_k_eval = k_eval_edit->text().toStdString();
+        if (mode == 2) {
+            model->routh_custom_poly = custom_poly_edit->text().toStdString();
+        }
+
+        // Disable direct editing of P(s; K) in synced modes (0 & 1) and Eval @ K in fixed closed-loop mode (1)
+        custom_poly_edit->setReadOnly(mode != 2);
+        custom_poly_edit->setEnabled(mode == 2);
+        k_eval_edit->setEnabled(mode != 1);
+
+        double k_val = (mode == 1) ? 1.0 : parseNumericInput(k_eval_edit->text().toStdString(), 1.0);
 
         std::vector<double> p0, pk;
         try {
             if (mode == 0) {
-                // 1 + K * G(s)H(s) = 0 -> Den_L(s) + K * Num_L(s) = 0
+                // 1 + K * L_monic(s) = 0 -> Den_L(s) + K * (Kg * Kh * Num_L(s)) = 0
                 auto lp = model->effectiveLoopPolesS();
                 auto lz = model->effectiveLoopZerosS();
                 double base_g = model->plant_gain * (model->unity_feedback_s ? 1.0 : model->h_gain);
@@ -583,9 +666,9 @@ public:
                 for (size_t i = 0; i < d_poly.size(); ++i) p0[deg - d_poly.size() + i] = d_poly[i].real();
                 for (size_t i = 0; i < n_poly.size(); ++i) pk[deg - n_poly.size() + i] = n_poly[i].real();
             } else if (mode == 1) {
-                // Active PID Closed-Loop
+                // Active Closed-Loop: 1 + C(s)G(s)H(s) = 0 (supports PID, Filtered PID N, & Lead/Lag!)
                 auto [num_g, den_g] = ComplexTransferFunctionSimulator::buildPlantPolynomials(model->poles, model->zeros, model->plant_gain);
-                auto [num_c, den_c] = ComplexTransferFunctionSimulator::buildPidPolynomials(model->kp, model->ki, model->kd, model->deriv_filter_n, true);
+                auto [num_c, den_c] = model->activeControllerPolynomialsS();
                 Poly num_h = {Complex(1.0, 0.0)}, den_h = {Complex(1.0, 0.0)};
                 if (!model->unity_feedback_s) {
                     std::tie(num_h, den_h) = ComplexTransferFunctionSimulator::buildPlantPolynomials(model->h_poles, model->h_zeros, model->h_gain);
@@ -596,10 +679,10 @@ public:
                 for (const auto& c : cl_den) p0.push_back(c.real());
                 pk.assign(p0.size(), 0.0);
             } else {
-                std::tie(p0, pk) = RouthHurwitzEngine::parseSymbolicSPoly(custom_poly_edit->text().toStdString());
+                std::tie(p0, pk) = RouthHurwitzEngine::parseSymbolicSPoly(model->routh_custom_poly);
             }
         } catch (const std::exception& e) {
-            banner_title->setText("⚠ POLYNOMIAL PARSE ERROR");
+            banner_title->setText("POLYNOMIAL PARSE ERROR");
             banner_sub->setText(QString::fromStdString(e.what()));
             return;
         }
@@ -611,6 +694,8 @@ public:
         RouthHurwitzEngine::analyzeSymbolicK(p0, pk, res);
         RouthHurwitzEngine::populateSymbolicRouthCells(p0, pk, res);
 
+        if (cell_mode_seg) cell_mode_seg->setVisible(res.has_k_analysis);
+
         Poly p0_c(p0.size()), pk_c(pk.size()), p2_c(p0.size());
         for (size_t i = 0; i < p0.size(); ++i) {
             p0_c[i] = p0[i];
@@ -618,13 +703,22 @@ public:
             p2_c[i] = p0[i] + 2.0 * pk[i];
         }
         std::string sym_poly_s = BlockDiagramAlgebraEngine::formatPoly2DSK(p0_c, pk_c, p2_c);
-        std::string poly_ltx = "P(s; K) = " + sym_poly_s + " = 0 \\quad \\big|_{K=" + PRECISION.fmt(k_val) + "} \\; ⟹ \\; " +
-        RouthHurwitzEngine::formatPolyLatexFromRealCoeffs(res.coeffs, "s") + " = 0";
+
+        // Mirror synced polynomial into custom_poly_edit so the read-only text box never shows stale text!
+        if (mode != 2) {
+            QSignalBlocker blk(custom_poly_edit);
+            custom_poly_edit->setText(QString::fromStdString(sym_poly_s));
+        }
+
+        std::string poly_ltx = res.has_k_analysis
+            ? ("P(s; K) = " + sym_poly_s + " = 0 \\quad \\big|_{K=" + PRECISION.fmt(k_val) + "} \\; \\Rightarrow \\; " +
+               RouthHurwitzEngine::formatPolyLatexFromRealCoeffs(res.coeffs, "s") + " = 0")
+            : ("P(s) = " + RouthHurwitzEngine::formatPolyLatexFromRealCoeffs(res.coeffs, "s") + " = 0");
         char_eq_math_w->setLatex(QString::fromStdString(poly_ltx));
 
         if (!res.aux_poly_latex.empty()) {
             aux_math_w->setVisible(true);
-            aux_math_w->setLatex(QString::fromStdString(res.aux_poly_latex + " \\quad ⟹ \\quad " + res.aux_deriv_latex));
+            aux_math_w->setLatex(QString::fromStdString(res.aux_poly_latex + " \\quad \\Rightarrow \\quad " + res.aux_deriv_latex));
         } else {
             aux_math_w->setVisible(false);
         }
@@ -636,14 +730,14 @@ public:
         QString bd = is_stable ? Theme::BANNER_OK_BD : (is_marginal ? Theme::BANNER_WARN_BD : Theme::BANNER_ERR_BD);
         QString fg = is_stable ? Theme::BANNER_OK_FG : (is_marginal ? Theme::BANNER_WARN_FG : Theme::BANNER_ERR_FG);
 
-        verdict_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1.5px solid %2; border-radius: 5px; }").arg(bg, bd));
+        verdict_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }").arg(bg, bd));
         banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(fg));
         banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
         banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(fg));
 
-        banner_title->setText(is_stable ? "✔ BIBO STABLE (All Roots in LHP)"
-                                        : (is_marginal ? "⚠ MARGINALLY STABLE (Roots on jω-Axis)"
-                                                       : "✖ UNSTABLE SYSTEM (RHP Poles Present)"));
+        banner_title->setText(is_stable ? "BIBO STABLE (All Roots in LHP)"
+                                        : (is_marginal ? "MARGINALLY STABLE (Roots on jω-Axis)"
+                                                       : "UNSTABLE SYSTEM (RHP Poles Present)"));
         banner_right->setText(QString("%1 Col-1 Sign Change(s)").arg(res.sign_changes));
         banner_sub->setText(QString::fromStdString(
             res.has_k_analysis ? res.k_range_summary
@@ -663,7 +757,6 @@ public:
             stat_krange->setText(res.has_k_analysis ? "No jω Crossing" : "Fixed Coeffs");
         }
 
-        // Exact Roots Summary
         std::string r_str = "Solved Characteristic Roots:  ";
         for (size_t i = 0; i < res.exact_roots.size(); ++i) {
             r_str += (i ? ",   " : "") + PRECISION.fmtComplex(res.exact_roots[i]);
@@ -679,63 +772,84 @@ public:
 
         if (res.rows.empty()) return;
         int num_cols = static_cast<int>(res.rows[0].vals.size());
+        bool use_latex_sym = res.has_k_analysis && show_symbolic_cells;
 
         // Column Headers
-        auto* h_pow = new QLabel("Power");
-        h_pow->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_SECONDARY));
+        auto* h_pow = new QLabel("Row");
+        h_pow->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_MUTED));
         routh_grid->addWidget(h_pow, 0, 0);
 
         for (int c = 0; c < num_cols; ++c) {
-            auto* hc = new QLabel(c == 0 ? "Col 1 (Pivot / Sign)" : QString("Col %1").arg(c + 1));
+            auto* hc = new QLabel(c == 0 ? "Col 1 (Pivot)" : QString("Col %1").arg(c + 1));
             hc->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;")
-                              .arg(c == 0 ? Theme::ACCENT_PID : Theme::ACCENT_ZERO));
+                              .arg(c == 0 ? Theme::ACCENT_PID : Theme::TEXT_SECONDARY));
             routh_grid->addWidget(hc, 0, c + 1);
         }
-        auto* h_note = new QLabel("Row Status / Special Cases");
-        h_note->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_SECONDARY));
+        auto* h_note = new QLabel("Status");
+        h_note->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_MUTED));
         routh_grid->addWidget(h_note, 0, num_cols + 1);
 
         // Populate Routh Rows
         for (size_t r = 0; r < res.rows.size(); ++r) {
             const auto& row = res.rows[r];
-            auto* p_lbl = new QLabel(QString::fromStdString(row.label));
-            p_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_LOCUS));
+            auto* p_lbl = new MathFormulaWidget(QString::fromStdString(row.label),
+                                                QColor(Theme::ACCENT_LOCUS), QColor(0, 0, 0, 0), 10);
             routh_grid->addWidget(p_lbl, static_cast<int>(r + 1), 0);
 
             for (int c = 0; c < num_cols; ++c) {
                 double v = row.vals[c];
                 bool is_c0 = (c == 0);
-                QString val_s = QString::fromStdString(PRECISION.fmt(v, is_c0));
-                if (c < static_cast<int>(row.sym_vals.size()) && !row.sym_vals[c].empty()) {
-                    val_s = QString("%1   [%2]").arg(QString::fromStdString(row.sym_vals[c]), val_s);
-                }
-                if (is_c0 && row.special_note.find("Case 1") != std::string::npos) {
-                    val_s = "+ε (≈0⁺)";
-                }
-
-                auto* cell = new QLabel(val_s);
-                cell->setFixedHeight(30);
-                cell->setMinimumWidth(95);
-                cell->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
                 QString bg_c = is_c0 ? (row.sign_changed ? Theme::BANNER_ERR_BG : Theme::BG_PANEL_ALT) : Theme::BG_INPUT;
                 QString bd_c = is_c0 ? (row.sign_changed ? Theme::ACCENT_POLE   : Theme::ACCENT_PID)   : Theme::BORDER_INPUT;
                 QString fg_c = is_c0 ? (v < 0.0 ? Theme::ACCENT_POLE : Theme::ACCENT_ZERO) : Theme::TEXT_PRIMARY;
 
-                cell->setStyleSheet(QString(
-                    "background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 5px 10px; font-family: Monospace; font-weight: bold; font-size: 12px;"
-                ).arg(bg_c, fg_c, bd_c));
-                routh_grid->addWidget(cell, static_cast<int>(r + 1), c + 1);
+                bool cell_has_sym = use_latex_sym &&
+                                    c < static_cast<int>(row.sym_latex.size()) &&
+                                    !row.sym_latex[c].empty();
+
+                if (cell_has_sym) {
+                    auto* box = new QFrame();
+                    box->setMinimumWidth(110);
+                    box->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 3px; }")
+                                       .arg(bg_c, bd_c));
+                    auto* bl_cell = new QHBoxLayout(box);
+                    bl_cell->setContentsMargins(8, 3, 8, 3);
+                    auto* mw = new MathFormulaWidget(
+                        QString::fromStdString(row.sym_latex[c]),
+                        QColor(is_c0 ? Theme::ACCENT_ZERO : Theme::TEXT_PRIMARY),
+                        QColor(0, 0, 0, 0),
+                        10
+                    );
+                    box->setToolTip(QString("Evaluated @ K = %1:  %2")
+                        .arg(QString::fromStdString(PRECISION.fmt(k_val)))
+                        .arg(QString::fromStdString(PRECISION.fmt(v, is_c0))));
+                    bl_cell->addStretch(1);
+                    bl_cell->addWidget(mw);
+                    routh_grid->addWidget(box, static_cast<int>(r + 1), c + 1);
+                } else {
+                    QString val_s = QString::fromStdString(PRECISION.fmt(v, is_c0));
+                    if (is_c0 && row.special_note.find("Case 1") != std::string::npos) {
+                        val_s = "+ε (≈0⁺)";
+                    }
+                    auto* cell = new QLabel(val_s);
+                    cell->setMinimumHeight(30);
+                    cell->setMinimumWidth(95);
+                    cell->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                    cell->setStyleSheet(QString(
+                        "background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 4px 10px; font-family: Monospace; font-weight: bold; font-size: 12px;"
+                    ).arg(bg_c, fg_c, bd_c));
+                    routh_grid->addWidget(cell, static_cast<int>(r + 1), c + 1);
+                }
             }
 
             QString note_txt = QString::fromStdString(row.special_note);
             if (row.sign_changed) {
-                note_txt = (note_txt.isEmpty() ? "" : note_txt + "  •  ") + "⚡ SIGN CHANGE (RHP Pole)";
+                note_txt = (note_txt.isEmpty() ? "" : note_txt + "  •  ") + "SIGN CHANGE (RHP Pole)";
             }
-            auto* n_lbl = new QLabel(note_txt.isEmpty() ? "Standard Routh Row" : note_txt);
+            auto* n_lbl = new QLabel(note_txt.isEmpty() ? "—" : note_txt);
             n_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;")
-                                 .arg(row.sign_changed ? Theme::ACCENT_POLE : (!row.special_note.empty() ? Theme::ACCENT_PID : "#64748b")));
+                                 .arg(row.sign_changed ? Theme::ACCENT_POLE : (!row.special_note.empty() ? Theme::ACCENT_PID : Theme::TEXT_MUTED)));
             routh_grid->addWidget(n_lbl, static_cast<int>(r + 1), num_cols + 1);
         }
     }
 };
-

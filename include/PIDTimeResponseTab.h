@@ -2,7 +2,7 @@
 #include "RootLocusTab.h"
 
 // =============================================================================
-// Tab 2: Time Response & PID Simulator View (With Editable Poles/Zeros + PID Disable)
+// Tab 2: Time Response & Unified Controller Simulator View
 // =============================================================================
 class PIDTimeResponseTab : public QWidget {
     Q_OBJECT
@@ -12,9 +12,7 @@ public:
 
     QLineEdit *num_edit, *den_edit, *os_target_edit, *zeta_target_edit;
     PoleZeroEditorCard *poles_card, *zeros_card;
-    QLineEdit *kp_edit, *ki_edit, *kd_edit;
-    QSlider *kp_slider, *ki_slider, *kd_slider;
-    QCheckBox *enable_pid_chk;
+    UnifiedControllerCard* ctrl_card = nullptr;
     QComboBox *loop_mode_combo, *sig_combo;
     QLineEdit *mag_edit, *sine_w_edit, *gain_edit, *cursor_edit, *tmax_edit, *tol_edit;
     QLabel *sine_w_lbl = nullptr;
@@ -29,7 +27,6 @@ public:
 
     FeedbackConfigBar* fb_bar;
     MathFormulaWidget* tf_math_w;
-
     QCheckBox* chk_ol = nullptr;
 
     MathFormulaWidget* pid_design_formula_w;
@@ -72,9 +69,9 @@ public:
         auto* poly_l = new QVBoxLayout(poly_card);
         poly_l->setContentsMargins(10, 6, 10, 6);
         auto* poly_hdr = new QHBoxLayout();
-        auto* t1 = new QLabel("1. Plant  G(s) = K · Num(s) / Den(s)");
-        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
-        auto* solve_btn = makeActionBtn("Solve ➔", Theme::ACCENT_PID);
+        auto* t1 = new QLabel("Plant  G(s) = K · Num(s) / Den(s)");
+        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
+        auto* solve_btn = makeActionBtn("Solve", Theme::ACCENT_ZERO);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         poly_hdr->addWidget(t1, 1); poly_hdr->addWidget(solve_btn);
         poly_l->addLayout(poly_hdr);
@@ -82,17 +79,16 @@ public:
         auto* pgrid = new QGridLayout();
         num_edit = makeDarkEntry();
         den_edit = makeDarkEntry();
-        auto* nl = new QLabel("Num(s):"); nl->setStyleSheet("color: #38bdf8; font-family: Monospace; font-weight: bold; border:none;");
-        auto* dl = new QLabel("Den(s):"); dl->setStyleSheet("color: #ff5f56; font-family: Monospace; font-weight: bold; border:none;");
+        auto* nl = new QLabel("Num(s):"); nl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
+        auto* dl = new QLabel("Den(s):"); dl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
         pgrid->addWidget(nl, 0, 0); pgrid->addWidget(num_edit, 0, 1);
         pgrid->addWidget(dl, 0, 2); pgrid->addWidget(den_edit, 0, 3);
         poly_l->addLayout(pgrid);
-        poly_status_lbl = new QLabel("Type Num(s) & Den(s) (e.g. (s+2)(s+3)) and press Enter.");
+        poly_status_lbl = new QLabel("Enter Num(s) & Den(s) (e.g. (s+2)(s+3)) and press Enter.");
         poly_status_lbl->setWordWrap(true);
-        poly_status_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
+        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
         poly_l->addWidget(poly_status_lbl);
 
-        // Editable G(s) Poles (×) & G(s) Zeros (○) Tables directly inside poly_card under G(s)
         auto* pz_row = new QHBoxLayout();
         pz_row->setContentsMargins(0, 2, 0, 2);
         pz_row->setSpacing(6);
@@ -114,42 +110,40 @@ public:
             fb_bar->syncToModelS(model);
             runSimulation(true);
         };
-
         left_v->addWidget(poly_card);
 
-        // 3. PID Controller & Bypass / Loop Mode Card
-        auto* pid_card = makeCard();
-        auto* pid_l = new QVBoxLayout(pid_card);
+        // 2. Unified Series Controller C(s) Card (Shared with Root Locus & Bode/Nyquist)
+        ctrl_card = new UnifiedControllerCard();
+        left_v->addWidget(ctrl_card);
+
+        // 3. Loop Topology, Quick Spec Target & Excitation Card
+        auto* sim_card = makeCard();
+        auto* pid_l = new QVBoxLayout(sim_card);
         pid_l->setContentsMargins(10, 6, 10, 6);
-        auto* pid_hdr = new FlowLayout(nullptr, 0, 8, 4);
-        auto* t2 = new QLabel("2. PID & Spec Synthesizer");
-        t2->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
+        pid_l->setSpacing(5);
 
-        enable_pid_chk = new QCheckBox("Enable PID C(s)");
-        enable_pid_chk->setChecked(true);
-        enable_pid_chk->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border: none; }").arg(Theme::ACCENT_PID));
-
+        auto* loop_hdr = new QHBoxLayout();
+        auto* t2 = new QLabel("Simulation & Excitation");
+        t2->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
         loop_mode_combo = new QComboBox();
         loop_mode_combo->addItems({
-            "Closed-Loop (with PID)",
-            "Closed-Loop (No PID, C=1)",
-            "Open-Loop Plant Only"
+            "Closed-Loop System T(s)",
+            "Open-Loop Plant G(s) Only"
         });
-        loop_mode_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; padding: 3px; font-weight: bold; font-size: 11px;")
+        loop_mode_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 3px 6px; font-weight: bold; font-size: 11px;")
                                        .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
-
-        pid_hdr->addWidget(t2);
-        pid_hdr->addWidget(enable_pid_chk);
-        pid_hdr->addWidget(loop_mode_combo);
-        pid_l->addLayout(pid_hdr);
+        loop_hdr->addWidget(t2);
+        loop_hdr->addStretch(1);
+        loop_hdr->addWidget(loop_mode_combo);
+        pid_l->addLayout(loop_hdr);
 
         auto* synth_bar = new FlowLayout(nullptr, 0, 6, 4);
-        auto* l_os = new QLabel("Target %OS:"); l_os->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
+        auto* l_os = new QLabel("Target %OS:"); l_os->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
         os_target_edit = makeDarkEntry("20.0", 46);
-        auto* l_zt = new QLabel("or ζ:"); l_zt->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
+        auto* l_zt = new QLabel("or ζ:"); l_zt->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
         zeta_target_edit = makeDarkEntry("0.456", 46);
-        auto* design_ctrl_btn = makeActionBtn("Design Controller ➔", "#ffffff", Theme::ACCENT_PID);
-        auto* open_params_btn = makeActionBtn("🎛 Design Parameters...", Theme::ACCENT_ZERO);
+        auto* design_ctrl_btn = makeActionBtn("Quick Solve", Theme::ACCENT_PID);
+        auto* open_params_btn = makeActionBtn("Design Matrix...", Theme::ACCENT_ZERO);
         synth_bar->addWidget(l_os); synth_bar->addWidget(os_target_edit);
         synth_bar->addWidget(l_zt); synth_bar->addWidget(zeta_target_edit);
         synth_bar->addWidget(design_ctrl_btn);
@@ -158,21 +152,6 @@ public:
 
         pid_design_formula_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 9, this);
         pid_design_formula_w->hide();
-
-        auto* gains_grid = new QHBoxLayout();
-        auto makeGainCol = [&](const QString& title, QLineEdit*& ed, QSlider*& sl, double max_v) {
-            auto* col = new QVBoxLayout();
-            auto* lbl = new QLabel(title); lbl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-            ed = makeDarkEntry("1.0", 52);
-            sl = new QSlider(Qt::Horizontal);
-            sl->setRange(0, static_cast<int>(max_v * 100));
-            col->addWidget(lbl); col->addWidget(ed); col->addWidget(sl);
-            gains_grid->addLayout(col);
-        };
-        makeGainCol("Kp (Prop)", kp_edit, kp_slider, 50.0);
-        makeGainCol("Ki (Integ)", ki_edit, ki_slider, 25.0);
-        makeGainCol("Kd (Deriv)", kd_edit, kd_slider, 10.0);
-        pid_l->addLayout(gains_grid);
 
         auto* sim_row = new QGridLayout();
         sim_row->setHorizontalSpacing(4);
@@ -188,7 +167,7 @@ public:
         tol_edit    = makeDarkEntry("2.0", 36);
 
         auto addLabeled = [&](int col, const QString& txt, QWidget* w, QLabel** out_lbl = nullptr) {
-            auto* l = new QLabel(txt); l->setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: bold; border:none;");
+            auto* l = new QLabel(txt); l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
             if (out_lbl) *out_lbl = l;
             sim_row->addWidget(l, 0, col);
             sim_row->addWidget(w, 1, col);
@@ -196,26 +175,26 @@ public:
         addLabeled(0, "Input r(t)", sig_combo);
         addLabeled(1, "Amp M", mag_edit);
         addLabeled(2, "ω (r/s)", sine_w_edit, &sine_w_lbl);
-        addLabeled(3, "Gain K", gain_edit);
+        addLabeled(3, "Loop K", gain_edit);
         addLabeled(4, "Cursor t", cursor_edit);
         addLabeled(5, "T_max (s)", tmax_edit);
         addLabeled(6, "Tol (±%)", tol_edit);
         sine_w_lbl->setVisible(false);
         sine_w_edit->setVisible(false);
         pid_l->addLayout(sim_row);
-        left_v->addWidget(pid_card);
+        left_v->addWidget(sim_card);
 
-        // 4. Unified System Telemetry Card with Compact Full-Width Banner
+        // 4. System Telemetry Card
         auto* tel_card = makeCard();
         auto* tel_l = new QVBoxLayout(tel_card);
         tel_l->setContentsMargins(10, 6, 10, 6);
 
         status_banner = new QFrame();
         status_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        status_banner->setFixedHeight(32);
+        status_banner->setFixedHeight(30);
         auto* sb_l = new QHBoxLayout(status_banner);
         sb_l->setContentsMargins(10, 4, 10, 4);
-        status_title_lbl = new QLabel("✔ STABLE • CL (PID ON) • Underdamped");
+        status_title_lbl = new QLabel("STABLE • Closed-Loop");
         status_right_lbl = new QLabel("max Re(s) = -2.00");
         sb_l->addWidget(status_title_lbl);
         sb_l->addStretch();
@@ -225,10 +204,10 @@ public:
         auto* mgrid = new QGridLayout();
         auto makeTelCard = [&](int r, int c, const QString& title, QLabel*& val_lbl, QLabel** title_out = nullptr) {
             auto* b = makeCard();
-            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 4px; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 3px; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
             auto* vl = new QVBoxLayout(b);
             vl->setContentsMargins(6, 3, 6, 3);
-            auto* tl = new QLabel(title); tl->setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: bold; border:none;");
+            auto* tl = new QLabel(title); tl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
             tl->setWordWrap(true);
             if (title_out) *title_out = tl;
             val_lbl = new QLabel("—"); val_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
@@ -261,11 +240,11 @@ public:
         plot_top_row->addWidget(fit_b);
         right_l->addLayout(plot_top_row);
 
-        chk_ol       = new QCheckBox("Overlay Open-Loop"); chk_ol->setStyleSheet("color: #f59e0b; font-weight: bold;");
-        auto* chk_u  = new QCheckBox("Control u(t)");      chk_u->setStyleSheet("color: #ff5f56; font-weight: bold;");
-        auto* chk_in = new QCheckBox("s-Plane Inset");     chk_in->setChecked(true); chk_in->setStyleSheet("color: #34d399; font-weight: bold;");
-        auto* hint_l = new QLabel("(L-Click: Cursor t • Scroll: Zoom • R-Drag: Pan)");
-        hint_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
+        chk_ol       = new QCheckBox("Overlay Open-Loop"); chk_ol->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_OPEN));
+        auto* chk_u  = new QCheckBox("Control u(t)");      chk_u->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_POLE));
+        auto* chk_in = new QCheckBox("s-Plane Inset");     chk_in->setChecked(true); chk_in->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_PID));
+        auto* hint_l = new QLabel("L-Click: Cursor t  |  Scroll: Zoom  |  R-Drag: Pan");
+        hint_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
 
         auto* chk_flow = new FlowLayout(nullptr, 0, 10, 4);
         chk_flow->addWidget(chk_ol);
@@ -299,65 +278,35 @@ public:
             runSimulation(true);
         };
 
-        connect(enable_pid_chk, &QCheckBox::toggled, this, [this](bool checked) {
+        ctrl_card->onChanged = [this]() {
             if (updating_ui) return;
-            updating_ui = true;
-            if (!checked && loop_mode_combo->currentIndex() == 0) loop_mode_combo->setCurrentIndex(1);
-            else if (checked && loop_mode_combo->currentIndex() == 1) loop_mode_combo->setCurrentIndex(0);
-            updating_ui = false;
-            updatePidWidgetsState();
-            runSimulation(true);
-        });
-
-        connect(loop_mode_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-            if (updating_ui) return;
-            updating_ui = true;
-            if (idx == 0) enable_pid_chk->setChecked(true);
-            else if (idx == 1) enable_pid_chk->setChecked(false);
-            updating_ui = false;
-            updatePidWidgetsState();
-            runSimulation(true);
-        });
-
-        auto bindSliderEdit = [this](QSlider* sl, QLineEdit* ed) {
-            connect(sl, &QSlider::valueChanged, this, [this, ed](int v) {
-                if (updating_ui) return;
+            if (model->isControllerEnabledS() && loop_mode_combo->currentIndex() == 1) {
                 updating_ui = true;
-                ed->setText(QString::number(v / 100.0, 'g', 4));
+                loop_mode_combo->setCurrentIndex(0);
                 updating_ui = false;
-                model->comp_enabled_s = false; // Disable compensator when manually adjusting PID gains
-                runSimulation(true);
-            });
-            connect(ed, &QLineEdit::editingFinished, this, [this, sl, ed]() {
-                if (updating_ui) return;
-                double val = parseNumericInput(ed->text().toStdString(), 0.0);
-                updating_ui = true;
-                sl->setValue(static_cast<int>(std::round(val * 100.0)));
-                updating_ui = false;
-                model->comp_enabled_s = false; // Disable compensator when manually adjusting PID gains
-                runSimulation(true);
-            });
+            }
+            runSimulation(true);
         };
-        bindSliderEdit(kp_slider, kp_edit);
-        bindSliderEdit(ki_slider, ki_edit);
-        bindSliderEdit(kd_slider, kd_edit);
+
+        connect(loop_mode_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+            if (!updating_ui) runSimulation(true);
+        });
 
         auto applyPidDesign = [this](const ConstraintMatrixAnalysis& ans) {
             pid_design_formula_w->setLatex(QString::fromStdString(ans.formulas_latex));
+            model->setControllerEnabledS(true);
+            model->ctrl_view_mode_s = 0;
+            model->kp = ans.solved.at("kp");
+            model->ki = ans.solved.at("ki");
+            model->kd = ans.solved.at("kd");
+            model->syncPidGainsToCompensator();
+
             updating_ui = true;
-            enable_pid_chk->setChecked(true);
             loop_mode_combo->setCurrentIndex(0);
-            kp_edit->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("kp"))));
-            ki_edit->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("ki"))));
-            kd_edit->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("kd"))));
             os_target_edit->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("os_pct"))));
             zeta_target_edit->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("zeta"))));
-            kp_slider->setRange(0, static_cast<int>(std::max(model->max_k_slider, ans.solved.at("kp") * 1.25) * 100));
-            kp_slider->setValue(static_cast<int>(std::round(ans.solved.at("kp") * 100.0)));
-            ki_slider->setValue(static_cast<int>(std::round(ans.solved.at("ki") * 100.0)));
-            kd_slider->setValue(static_cast<int>(std::round(ans.solved.at("kd") * 100.0)));
+            ctrl_card->loadFromModelS(model);
             updating_ui = false;
-            updatePidWidgetsState();
             runSimulation(true);
         };
 
@@ -376,36 +325,62 @@ public:
         });
 
         connect(design_ctrl_btn, &QPushButton::clicked, this, [this, applyPidDesign]() {
-            model->comp_enabled_s = false;
-            pid_input_map["kp"] = parseNumericInput(kp_edit->text().toStdString(), model->kp);
+            pid_input_map["kp"] = model->kp;
             if (!pid_lock_map["kp"] && pid_lock_map["kd"] && pid_lock_map["ki"]) {
-                // Default quick-synthesis mode: pure Proportional design for Target %OS
                 pid_input_map["kd"] = 0.0;
                 pid_input_map["ki"] = 0.0;
             } else {
-                pid_input_map["kd"] = parseNumericInput(kd_edit->text().toStdString(), model->kd);
-                pid_input_map["ki"] = parseNumericInput(ki_edit->text().toStdString(), model->ki);
+                pid_input_map["kd"] = model->kd;
+                pid_input_map["ki"] = model->ki;
             }
             pid_input_map["os_pct"] = parseNumericInput(os_target_edit->text().toStdString(), 20.0);
             auto ans = ParameterMatrixEngine::evaluate(pid_lock_map, pid_input_map, model);
             applyPidDesign(ans);
         });
 
-        connect(open_params_btn, &QPushButton::clicked, this, [this, applyPidDesign]() {
-            pid_input_map["kp"] = parseNumericInput(kp_edit->text().toStdString(), model->kp);
-            pid_input_map["kd"] = parseNumericInput(kd_edit->text().toStdString(), model->kd);
-            pid_input_map["ki"] = parseNumericInput(ki_edit->text().toStdString(), model->ki);
+        auto openSynthesizerModal = [this, applyPidDesign]() {
+            pid_input_map["kp"] = model->kp;
+            pid_input_map["kd"] = model->kd;
+            pid_input_map["ki"] = model->ki;
             pid_input_map["os_pct"] = parseNumericInput(os_target_edit->text().toStdString(), 20.0);
             auto* dlg = new DesignParametersDialog(
                 model, &pid_lock_map, &pid_input_map, applyPidDesign,
                 [this](double new_max_k) {
-                    kp_slider->setRange(0, static_cast<int>(new_max_k * 100));
+                    if (ctrl_card) ctrl_card->setMaxGainSlider(new_max_k);
                 },
-                this
+                this,
+                [this](const RootLocusCompensatorResult& comp) {
+                    model->setControllerEnabledS(true);
+                    model->ctrl_view_mode_s = 1;
+                    model->c_zeros.clear();
+                    model->c_poles.clear();
+                    for (int s = 0; s < std::max(1, comp.stages); ++s) {
+                        if (comp.has_zero) model->c_zeros.push_back(Complex(-comp.z_c, 0.0));
+                        if (comp.has_pole) model->c_poles.push_back(Complex(-comp.p_c, 0.0));
+                    }
+                    model->c_gain = comp.k_c;
+                    model->c_num_str = formatPolynomialFromRoots(model->c_zeros, "s");
+                    model->c_den_str = formatPolynomialFromRoots(model->c_poles, "s");
+                    model->syncCompensatorToPidGains();
+                    loadFromModel();
+                    runSimulation(true);
+                },
+                [this]() {
+                    model->setControllerEnabledS(false);
+                    loadFromModel();
+                    runSimulation(true);
+                },
+                [this]() {
+                    loadFromModel();
+                    runSimulation(true);
+                }
             );
             dlg->setAttribute(Qt::WA_DeleteOnClose);
             dlg->show();
-        });
+        };
+
+        connect(open_params_btn, &QPushButton::clicked, this, openSynthesizerModal);
+        ctrl_card->setSynthesizerCallback(openSynthesizerModal);
 
         for (auto* ed : {mag_edit, sine_w_edit, tmax_edit, gain_edit, tol_edit}) {
             connect(ed, &QLineEdit::editingFinished, this, [this]() { runSimulation(true); });
@@ -421,7 +396,6 @@ public:
         });
         connect(chk_ol, &QCheckBox::toggled, this, [this](bool v) { canvas->show_ol = v; canvas->update(); });
         connect(chk_u,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_u  = v; canvas->update(); });
-
         connect(chk_in, &QCheckBox::toggled, this, [this](bool v) { canvas->show_inset = v; canvas->update(); });
         connect(fit_b,  &QPushButton::clicked, this, [this]() { canvas->resetView(); });
 
@@ -435,42 +409,6 @@ public:
         loadFromModel();
     }
 
-    void updatePidWidgetsState() {
-        bool pid_active = enable_pid_chk->isChecked() && (loop_mode_combo->currentIndex() == 0);
-        for (QWidget* w : std::vector<QWidget*>{kp_edit, ki_edit, kd_edit, kp_slider, ki_slider, kd_slider}) {
-            w->setEnabled(pid_active);
-        }
-    }
-
-    void synthesizeController(bool design_kd) {
-        double os_v = parseNumericInput(os_target_edit->text().toStdString(), 20.0);
-        double z = PRECISION.step(niseZetaFromOs(os_v));
-        zeta_target_edit->setText(QString::fromStdString(PRECISION.fmt(z)));
-
-        auto [num_g, den_g] = ComplexTransferFunctionSimulator::buildPlantPolynomials(model->poles, model->zeros, model->plant_gain);
-        if (den_g.size() >= 3) {
-            double a1 = den_g[den_g.size() - 2].real();
-            double a0 = den_g.back().real();
-            double k0 = std::max(std::abs(num_g.back().real()), 1e-9);
-            enable_pid_chk->setChecked(true);
-            loop_mode_combo->setCurrentIndex(0);
-            if (!design_kd) {
-                double wn = PRECISION.step(a1 / (2.0 * std::max(z, 1e-5)));
-                double kp_new = PRECISION.step((wn * wn - a0) / k0);
-                kp_edit->setText(QString::fromStdString(PRECISION.fmt(kp_new)));
-                ki_edit->setText("0");
-                kd_edit->setText("0");
-            } else {
-                double kp_cur = parseNumericInput(kp_edit->text().toStdString(), 24.06);
-                double wn = PRECISION.step(std::sqrt(std::max(1e-9, a0 + k0 * kp_cur)));
-                double kd_new = PRECISION.step((2.0 * z * wn - a1) / k0);
-                kd_edit->setText(QString::fromStdString(PRECISION.fmt(kd_new)));
-                ki_edit->setText("0");
-            }
-            runSimulation(true);
-        }
-    }
-
     void applyPolyNumDen() {
         try {
             auto pn = parsePolynomialInput(num_edit->text().toStdString());
@@ -482,18 +420,16 @@ public:
             model->zeros = pn.roots;
             model->poles = pd.roots;
 
-            double ratio = pn.leading_gain / pd.leading_gain; // Preserves negative sign on -s - 2!
-            if (std::abs(ratio) > 1e-12) {
-                model->plant_gain = ratio;
-            }
+            double ratio = pn.leading_gain / pd.leading_gain;
+            if (std::abs(ratio) > 1e-12) model->plant_gain = ratio;
 
             if (model->zeros.size() > model->poles.size()) {
                 poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-                poly_status_lbl->setText(QString("⚠ Improper Plant G(s): deg(Num)=%1 > deg(Den)=%2 (Non-causal derivative action)")
+                poly_status_lbl->setText(QString("Improper Plant G(s): deg(Num)=%1 > deg(Den)=%2")
                     .arg(model->zeros.size()).arg(model->poles.size()));
             } else {
-                poly_status_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
-                poly_status_lbl->setText(QString("✔ Solved %1 Poles & %2 Zeros (K = %3)")
+                poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
+                poly_status_lbl->setText(QString("Solved %1 Poles & %2 Zeros (K = %3)")
                     .arg(model->poles.size()).arg(model->zeros.size())
                     .arg(QString::fromStdString(PRECISION.fmt(model->plant_gain))));
             }
@@ -503,7 +439,7 @@ public:
             if (fb_bar) fb_bar->syncToModelS(model);
             runSimulation(true);
         } catch (const std::exception& e) {
-            poly_status_lbl->setText(QString("⚠ %1").arg(e.what()));
+            poly_status_lbl->setText(QString("Error: %1").arg(e.what()));
         }
     }
 
@@ -515,16 +451,9 @@ public:
         den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
         mag_edit->setText(QString::number(model->input_magnitude, 'g', 4));
         sine_w_edit->setText(QString::number(model->sine_freq_rad, 'g', 5));
-        enable_pid_chk->setChecked(model->pid_enabled);
-        kp_edit->setText(QString::number(model->kp, 'g', 4));
-        ki_edit->setText(QString::number(model->ki, 'g', 4));
-        kd_edit->setText(QString::number(model->kd, 'g', 4));
-        kp_slider->setValue(static_cast<int>(model->kp * 100));
-        ki_slider->setValue(static_cast<int>(model->ki * 100));
-        kd_slider->setValue(static_cast<int>(model->kd * 100));
+        if (ctrl_card) ctrl_card->loadFromModelS(model);
         if (fb_bar) fb_bar->loadFromModelS(model);
         updating_ui = false;
-        updatePidWidgetsState();
         runSimulation(false);
     }
 
@@ -583,19 +512,19 @@ public:
         if (updating_ui) return;
         cfg.poles = model->poles;
         cfg.zeros = model->zeros;
-        // Scale the plant's intrinsic numerator factor by Gain K without overwriting model->plant_gain
         double k_mult = parseNumericInput(gain_edit->text().toStdString(), 1.0);
         cfg.plant_gain = model->plant_gain * k_mult;
         cfg.input_magnitude = parseNumericInput(mag_edit->text().toStdString(), 1.0);
+        cfg.use_exact_comp_tf = model->isControllerEnabledS();
 
         bool is_improper = (cfg.zeros.size() > cfg.poles.size());
         if (is_improper) {
             poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-            poly_status_lbl->setText(QString("⚠ Improper Plant G(s): deg(Num)=%1 > deg(Den)=%2 (Non-causal in time domain)")
+            poly_status_lbl->setText(QString("Improper Plant G(s): deg(Num)=%1 > deg(Den)=%2")
                 .arg(cfg.zeros.size()).arg(cfg.poles.size()));
-        } else if (poly_status_lbl->text().startsWith("⚠ Improper")) {
-            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
-            poly_status_lbl->setText(QString("✔ Active: %1 Poles & %2 Zeros (K = %3)")
+        } else if (poly_status_lbl->text().startsWith("Improper")) {
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
+            poly_status_lbl->setText(QString("Active: %1 Poles & %2 Zeros (K = %3)")
                 .arg(cfg.poles.size()).arg(cfg.zeros.size())
                 .arg(QString::fromStdString(PRECISION.fmt(cfg.plant_gain))));
         }
@@ -605,21 +534,23 @@ public:
         cfg.h_zeros = model->h_zeros;
         cfg.h_gain  = model->h_gain;
 
-        tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexS(model, true)));
-        cfg.input_magnitude = parseNumericInput(mag_edit->text().toStdString(), 1.0);
-
-        int mode_idx = loop_mode_combo->currentIndex();
-        cfg.closed_loop = (mode_idx != 2);
-        cfg.pid_enabled = enable_pid_chk->isChecked() && (mode_idx == 0);
-        cfg.comp_enabled = model->comp_enabled_s;
-        cfg.use_exact_comp_tf = model->comp_enabled_s && model->isFinitePoleCompensatorS();
+        cfg.closed_loop = (loop_mode_combo->currentIndex() == 0);
+        bool ctrl_on    = model->isControllerEnabledS();
+        cfg.pid_enabled = ctrl_on;
+        cfg.comp_enabled = ctrl_on;
+        cfg.use_exact_comp_tf = ctrl_on && (model->ctrl_view_mode_s == 1 || model->isFinitePoleCompensatorS());
         cfg.c_poles = model->c_poles;
         cfg.c_zeros = model->c_zeros;
         cfg.c_gain  = model->c_gain;
 
-        cfg.kp = parseNumericInput(kp_edit->text().toStdString(), 1.5);
-        cfg.ki = parseNumericInput(ki_edit->text().toStdString(), 0.0);
-        cfg.kd = parseNumericInput(kd_edit->text().toStdString(), 0.0);
+        cfg.kp = model->kp;
+        cfg.ki = model->ki;
+        cfg.kd = model->kd;
+        cfg.use_deriv_filter = model->pid_use_deriv_filter_s;
+        cfg.deriv_filter_n   = model->deriv_filter_n;
+
+        tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexS(model, cfg.closed_loop && ctrl_on)));
+
         cfg.signal_type = sig_combo->currentText().toStdString();
         cfg.sine_freq_rad = std::max(1e-4, std::abs(parseNumericInput(sine_w_edit->text().toStdString(), 2.0)));
         cfg.cursor_time = parseNumericInput(cursor_edit->text().toStdString(), 2.5);
@@ -631,12 +562,8 @@ public:
 
         if (notify) {
             model->input_magnitude = cfg.input_magnitude;
-            model->pid_enabled = cfg.pid_enabled;
-            model->kp = cfg.kp;
-            model->ki = cfg.ki;
-            model->kd = cfg.kd;
+            model->sine_freq_rad   = cfg.sine_freq_rad;
             model->notify("pid_sim");
-            model->sine_freq_rad = cfg.sine_freq_rad;
         }
 
         bool is_stable = (res.stability_state == "STABLE");
@@ -644,17 +571,16 @@ public:
         QString bg = banner_ok ? Theme::BANNER_OK_BG : Theme::BANNER_WARN_BG;
         QString bd = banner_ok ? Theme::BANNER_OK_BD : Theme::BANNER_WARN_BD;
         QString fg = banner_ok ? Theme::BANNER_OK_FG : Theme::BANNER_WARN_FG;
-        QString mode_tag = !cfg.closed_loop ? "Open-Loop" : (cfg.pid_enabled ? "CL (PID ON)" : "CL (PID OFF, C=1)");
+        QString mode_tag = !cfg.closed_loop ? "Open-Loop" : (ctrl_on ? "CL (C(s) ON)" : "CL (C(s) = 1)");
         if (is_improper) {
-            mode_tag += QString(" • ⚠ IMPROPER G(s) (%1>%2)").arg(cfg.zeros.size()).arg(cfg.poles.size());
+            mode_tag += QString(" • IMPROPER G(s) (%1>%2)").arg(cfg.zeros.size()).arg(cfg.poles.size());
         }
 
-        status_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1.5px solid %2; border-radius: 5px; }").arg(bg, bd));
+        status_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }").arg(bg, bd));
         status_title_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
         status_right_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
 
-        status_title_lbl->setText(QString("%1 %2 • %3 • %4")
-            .arg(banner_ok ? "✔" : "⚠")
+        status_title_lbl->setText(QString("%1 • %2 • %3")
             .arg(QString::fromStdString(res.stability_state))
             .arg(mode_tag)
             .arg(QString::fromStdString(res.damping_regime)));

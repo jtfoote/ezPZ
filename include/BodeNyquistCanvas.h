@@ -410,14 +410,13 @@ public:
 
             // Active series controller: Gc(s) takes precedence when Enable Gc(s) is checked;
             // otherwise Include PID uses Tab 2's PID C(s).
-            bool ctrl_active = model->comp_enabled_s || include_pid;
+            bool ctrl_active = model->isControllerEnabledS() || include_pid;
             Poly num_c = {Complex(1.0, 0.0)}, den_c = {Complex(1.0, 0.0)};
-            if (model->comp_enabled_s) {
-                std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
-                    model->c_poles, model->c_zeros, model->c_gain);
+            if (model->isControllerEnabledS()) {
+                std::tie(num_c, den_c) = model->activeControllerPolynomialsS();
             } else if (include_pid) {
                 std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPidPolynomials(
-                    model->kp, model->ki, model->kd, model->deriv_filter_n, true);
+                    model->kp, model->ki, model->kd, model->deriv_filter_n, true, model->pid_use_deriv_filter_s);
             }
 
             Poly num_f  = polyTrim(polyMul(num_c, num_g));
@@ -887,12 +886,11 @@ public:
                     model->h_poles, model->h_zeros, model->h_gain);
             }
             Poly num_c = {Complex(1.0, 0.0)}, den_c = {Complex(1.0, 0.0)};
-            if (model->comp_enabled_s) {
-                std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
-                    model->c_poles, model->c_zeros, model->c_gain);
+            if (model->isControllerEnabledS()) {
+                std::tie(num_c, den_c) = model->activeControllerPolynomialsS();
             } else if (include_pid) {
                 std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPidPolynomials(
-                    model->kp, model->ki, model->kd, model->deriv_filter_n, true);
+                    model->kp, model->ki, model->kd, model->deriv_filter_n, true, model->pid_use_deriv_filter_s);
             }
 
             Poly num_f  = polyTrim(polyMul(num_c, num_g));
@@ -1079,12 +1077,11 @@ public:
                 model->h_poles, model->h_zeros, model->h_gain);
         }
         Poly num_c = {Complex(1.0, 0.0)}, den_c = {Complex(1.0, 0.0)};
-        if (model->comp_enabled_s) {
-            std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPlantPolynomials(
-                model->c_poles, model->c_zeros, model->c_gain);
+        if (model->isControllerEnabledS()) {
+            std::tie(num_c, den_c) = model->activeControllerPolynomialsS();
         } else if (include_pid) {
             std::tie(num_c, den_c) = ComplexTransferFunctionSimulator::buildPidPolynomials(
-                model->kp, model->ki, model->kd, model->deriv_filter_n, true);
+                model->kp, model->ki, model->kd, model->deriv_filter_n, true, model->pid_use_deriv_filter_s);
         }
 
         Poly num_l1 = polyTrim(polyMul(polyMul(num_c, num_g1), num_h));

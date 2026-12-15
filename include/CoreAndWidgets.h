@@ -2529,6 +2529,7 @@ struct SimulationConfig {
     double kp = 1.5;
     double ki = 2.2;
     double kd = 0.05;
+    bool use_deriv_filter = false;
     double deriv_filter_n = 20.0;
     bool closed_loop = true;
     std::string signal_type = "Step";
@@ -2582,15 +2583,32 @@ public:
         return {polyScale(polyFromRoots(zeros), Complex(gain, 0.0)), polyFromRoots(poles)};
     }
 
-    static std::pair<Poly, Poly> buildPidPolynomials(double kp, double ki, double kd, double n_filter = 20.0, bool pid_enabled = true) {
+    static std::pair<Poly, Poly> buildPidPolynomials(
+        double kp, double ki, double kd,
+        double n_filter = 20.0,
+        bool pid_enabled = true,
+        bool use_filter = false)
+    {
         if (!pid_enabled) return {{Complex(1.0, 0.0)}, {Complex(1.0, 0.0)}};
         const double eps = 1e-12;
         bool has_i = std::abs(ki) > eps;
         bool has_d = std::abs(kd) > eps;
         if (!has_i && !has_d) return {{Complex(kp, 0.0)}, {Complex(1.0, 0.0)}};
         if (has_i && !has_d)  return {{Complex(kp, 0.0), Complex(ki, 0.0)}, {Complex(1.0, 0.0), Complex(0.0, 0.0)}};
-        double nf = std::max(n_filter, 1.0);
-        if (!has_i && has_d)  return {{Complex(kp + kd * nf, 0.0), Complex(kp * nf, 0.0)}, {Complex(1.0, 0.0), Complex(nf, 0.0)}};
+
+        if (!use_filter) {
+            if (!has_i && has_d) return {{Complex(kd, 0.0), Complex(kp, 0.0)}, {Complex(1.0, 0.0)}};
+            return {
+                {Complex(kd, 0.0), Complex(kp, 0.0), Complex(ki, 0.0)},
+                {Complex(1.0, 0.0), Complex(0.0, 0.0)}
+            };
+        }
+
+        double nf = std::max(n_filter, 1e-3);
+        if (!has_i && has_d) {
+            return {{Complex(kp + kd * nf, 0.0), Complex(kp * nf, 0.0)},
+                    {Complex(1.0, 0.0), Complex(nf, 0.0)}};
+        }
         return {
             {Complex(kp + kd * nf, 0.0), Complex(kp * nf + ki, 0.0), Complex(ki * nf, 0.0)},
             {Complex(1.0, 0.0), Complex(nf, 0.0), Complex(0.0, 0.0)}
@@ -2716,16 +2734,12 @@ public:
         
         Poly num_c = {Complex(1.0, 0.0)};
         Poly den_c = {Complex(1.0, 0.0)};
-        if (cfg.closed_loop && cfg.pid_enabled) {
+        if (cfg.closed_loop && (cfg.pid_enabled || cfg.comp_enabled)) {
             if (cfg.use_exact_comp_tf) {
-                // Exact Lead / Lag / Pole-Zero Compensator Gc(s) = Kc * Num_c(s) / Den_c(s)
                 std::tie(num_c, den_c) = buildPlantPolynomials(cfg.c_poles, cfg.c_zeros, cfg.c_gain);
-            } else if (std::abs(cfg.ki) > 1e-9) {
-                num_c = {Complex(cfg.kd, 0.0), Complex(cfg.kp, 0.0), Complex(cfg.ki, 0.0)};
-                den_c = {Complex(1.0, 0.0), Complex(0.0, 0.0)};
             } else {
-                num_c = {Complex(cfg.kd, 0.0), Complex(cfg.kp, 0.0)};
-                den_c = {Complex(1.0, 0.0)};
+                std::tie(num_c, den_c) = buildPidPolynomials(
+                    cfg.kp, cfg.ki, cfg.kd, cfg.deriv_filter_n, true, cfg.use_deriv_filter);
             }
         }
 
@@ -3368,9 +3382,11 @@ public:
     Complex test_point = {-2.0, 2.0};
     double rl_tol_deg = 0.5;
 
-    bool pid_enabled = true;
+    bool pid_enabled = false;
     double kp = 1.5, ki = 2.2, kd = 0.05, deriv_filter_n = 20.0;
-    double max_k_slider = 100.0; // Configurable endpoint for the s-Plane & PID K-sliders
+    bool pid_use_deriv_filter_s = false;
+    int ctrl_view_mode_s = 0; // 0 = PID Gains view, 1 = Pole-Zero Gc(s) view
+    double max_k_slider = 100.0;
 
     std::vector<Complex> z_poles, z_zeros;
     double filter_gain = 0.0955;
@@ -3399,53 +3415,107 @@ public:
     std::vector<Complex> c_poles, c_zeros;
     double c_gain = 1.0;
 
-    // Checks if Gc(s) is a finite-pole Lead/Lag (cannot be represented by pure Kp + Ki/s + Kd*s alone)
-    bool isFinitePoleCompensatorS() const {
-        if (!comp_enabled_s) return false;
-        if (c_poles.size() == 1 && std::abs(c_poles[0]) < 1e-6 && c_zeros.size() <= 2) return false; // Ideal PI or PID
-        if (c_poles.empty() && c_zeros.size() <= 1) return false; // Pure P or Ideal PD
-        return !c_poles.empty() || c_zeros.size() > 1;
+    bool isControllerEnabledS() const { return comp_enabled_s; }
+
+    void setControllerEnabledS(bool en) {
+        comp_enabled_s = en;
+        pid_enabled    = en;
     }
 
-    // Converts Root Locus Gc(s) = Kc * Num_c(s) / Den_c(s) into Time-Domain (Kp, Ki, Kd)
-    void syncCompensatorToPidGains() {
-        if (!comp_enabled_s) return;
-        pid_enabled = true;
+    // Converts active (kp, ki, kd, pid_use_deriv_filter_s, deriv_filter_n) -> (c_poles, c_zeros, c_gain)
+    void syncPidGainsToCompensator() {
+        auto [nc, dc] = ComplexTransferFunctionSimulator::buildPidPolynomials(
+            kp, ki, kd, deriv_filter_n, true, pid_use_deriv_filter_s);
+        nc = polyTrim(nc, 1e-14);
+        dc = polyTrim(dc, 1e-14);
+        double lead_n = nc.empty() ? 0.0 : nc.front().real();
+        double lead_d = (dc.empty() || std::abs(dc.front().real()) < 1e-14) ? 1.0 : dc.front().real();
+        c_gain  = lead_n / lead_d;
+        c_zeros = (std::abs(lead_n) > 1e-14) ? solvePolynomialRoots(nc) : std::vector<Complex>{};
+        c_poles = solvePolynomialRoots(dc);
+        c_num_str = formatPolynomialFromRoots(c_zeros, "s");
+        c_den_str = formatPolynomialFromRoots(c_poles, "s");
+    }
 
-        // Case 1: Pure Proportional Gc(s) = Kc
+    // Checks if active Gc(s) has general finite poles/zeros that cannot be represented in PID form
+    bool isFinitePoleCompensatorS() const {
+        if (!comp_enabled_s) return false;
+        // Ideal P or PD
+        if (c_poles.empty() && c_zeros.size() <= 1) return false;
+        // Ideal PI or PID (single pole at s = 0)
+        if (c_poles.size() == 1 && std::abs(c_poles[0]) < 1e-6 && c_zeros.size() <= 2) return false;
+        // Filtered PD: 1 real LHP pole at -N, 1 zero
+        if (pid_use_deriv_filter_s && c_poles.size() == 1 &&
+            std::abs(c_poles[0].imag()) < 1e-6 && c_poles[0].real() < -1e-6 && c_zeros.size() == 1) {
+            return false;
+        }
+        // Filtered PID: poles at {0, -N} and <= 2 zeros
+        if (pid_use_deriv_filter_s && c_poles.size() == 2 && c_zeros.size() <= 2) {
+            bool has_orig = (std::abs(c_poles[0]) < 1e-6) || (std::abs(c_poles[1]) < 1e-6);
+            Complex other = (std::abs(c_poles[0]) < 1e-6) ? c_poles[1] : c_poles[0];
+            if (has_orig && std::abs(other.imag()) < 1e-6 && other.real() < -1e-6) return false;
+        }
+        return true;
+    }
+
+    // Converts Pole-Zero Gc(s) -> (kp, ki, kd, deriv_filter_n) whenever representable
+    void syncCompensatorToPidGains() {
+        pid_enabled = comp_enabled_s;
         if (c_zeros.empty() && c_poles.empty()) {
-            kp = c_gain;
-            ki = 0.0;
-            kd = 0.0;
+            kp = c_gain; ki = 0.0; kd = 0.0;
+            pid_use_deriv_filter_s = false;
             return;
         }
-        // Case 2: Ideal PD Gc(s) = Kc * (s - z0) = Kc*s + Kc*(-z0)
         if (c_zeros.size() == 1 && c_poles.empty()) {
             double zc = -c_zeros[0].real();
-            kd = c_gain;
-            kp = c_gain * zc;
-            ki = 0.0;
+            kd = c_gain; kp = c_gain * zc; ki = 0.0;
+            pid_use_deriv_filter_s = false;
             return;
         }
-        // Case 3: Ideal PI Gc(s) = Kc * (s - z0) / s = Kc + (Kc * (-z0)) / s
         if (c_zeros.size() == 1 && c_poles.size() == 1 && std::abs(c_poles[0]) < 1e-6) {
             double zc = -c_zeros[0].real();
-            kp = c_gain;
-            ki = c_gain * zc;
-            kd = 0.0;
+            kp = c_gain; ki = c_gain * zc; kd = 0.0;
+            pid_use_deriv_filter_s = false;
             return;
         }
-        // Case 4: Ideal PID Gc(s) = Kc * (s - z1)(s - z2) / s
         if (c_zeros.size() == 2 && c_poles.size() == 1 && std::abs(c_poles[0]) < 1e-6) {
-            Poly num_p = polyFromRoots(c_zeros); // s^2 + b1*s + b0
+            Poly num_p = polyFromRoots(c_zeros);
             kd = c_gain;
             kp = c_gain * num_p[1].real();
             ki = c_gain * num_p[2].real();
+            pid_use_deriv_filter_s = false;
             return;
         }
-        // Case 5: Lead / Lag / General Pole-Zero Gc(s) = Kc * (s + zc) / (s + pc)
-        // Set Kp to the DC gain Gc(0) (or high-freq Kc if pole at 0) for display,
-        // while the time-domain simulator uses the exact Gc(s) poles & zeros!
+        // Filtered PD: Gc(s) = Kc*(s + zc)/(s + N) = Kp + Kd*N*s/(s + N) => Kp = Kc*zc/N, Kd = Kc*(1 - zc/N)/N
+        if (pid_use_deriv_filter_s && c_zeros.size() == 1 && c_poles.size() == 1 &&
+            std::abs(c_poles[0].imag()) < 1e-6 && c_poles[0].real() < -1e-6) {
+            double nf = -c_poles[0].real();
+            double zc = -c_zeros[0].real();
+            deriv_filter_n = nf;
+            kp = (c_gain * zc) / nf;
+            kd = (c_gain - kp) / nf;
+            ki = 0.0;
+            return;
+        }
+        // Filtered PID: Gc(s) = Kc*(s^2 + b1*s + b0)/(s*(s + N))
+        if (pid_use_deriv_filter_s && c_zeros.size() == 2 && c_poles.size() == 2) {
+            bool p0_orig = std::abs(c_poles[0]) < 1e-6;
+            bool p1_orig = std::abs(c_poles[1]) < 1e-6;
+            Complex p_filt = p0_orig ? c_poles[1] : c_poles[0];
+            if ((p0_orig || p1_orig) && std::abs(p_filt.imag()) < 1e-6 && p_filt.real() < -1e-6) {
+                double nf = -p_filt.real();
+                Poly num_p = polyFromRoots(c_zeros);
+                double A2 = c_gain;
+                double A1 = c_gain * num_p[1].real();
+                double A0 = c_gain * num_p[2].real();
+                deriv_filter_n = nf;
+                ki = A0 / nf;
+                kp = (A1 - ki) / nf;
+                kd = (A2 - kp) / nf;
+                return;
+            }
+        }
+        // General Lead / Lag / Higher-order Gc(s): keep exact TF authoritative
         Poly num_p = polyFromRoots(c_zeros);
         Poly den_p = polyFromRoots(c_poles);
         double n0 = num_p.back().real();
@@ -3453,6 +3523,39 @@ public:
         kp = (std::abs(d0) > 1e-7) ? (c_gain * n0 / d0) : c_gain;
         ki = 0.0;
         kd = 0.0;
+    }
+
+    // Canonical C(s) polynomial builder used across Sim, Bode/Nyquist, FeedbackConfigBar & Routh-Hurwitz
+    std::pair<Poly, Poly> activeControllerPolynomialsS() const {
+        if (!comp_enabled_s) return {{Complex(1.0, 0.0)}, {Complex(1.0, 0.0)}};
+        if (ctrl_view_mode_s == 1 || isFinitePoleCompensatorS()) {
+            return ComplexTransferFunctionSimulator::buildPlantPolynomials(c_poles, c_zeros, c_gain);
+        }
+        return ComplexTransferFunctionSimulator::buildPidPolynomials(
+            kp, ki, kd, deriv_filter_n, true, pid_use_deriv_filter_s);
+    }
+
+    // Scales the active controller's gain from Root Locus without destroying Ki/Kd zeros!
+    void applyRootLocusLoopGainS(double rl_k) {
+        if (!std::isfinite(rl_k) || rl_k < 0.0) return;
+        if (comp_enabled_s) {
+            double old_cg = (std::abs(c_gain) > 1e-12) ? c_gain : 1.0;
+            double ratio  = rl_k / old_cg;
+            c_gain = rl_k;
+            if (!isFinitePoleCompensatorS()) {
+                kp *= ratio;
+                ki *= ratio;
+                kd *= ratio;
+            } else {
+                syncCompensatorToPidGains();
+            }
+        } else {
+            setControllerEnabledS(true);
+            ctrl_view_mode_s = 0;
+            pid_use_deriv_filter_s = false;
+            kp = rl_k; ki = 0.0; kd = 0.0;
+            syncPidGainsToCompensator();
+        }
     }
 
     // Uncompensated open-loop poles/zeros: G(s)H(s) only (ignores Gc(s))
@@ -3471,6 +3574,7 @@ public:
     SharedSystemModel() {
         std::tie(z_poles, z_zeros, filter_gain) = DiscreteFilterSimulator::designFilterPreset("butter_lp", 0.25, 0.05);
         if (!z_poles.empty()) z_test_point = z_poles[0];
+        syncPidGainsToCompensator();
     }
 
     static QString serializeComplexVec(const std::vector<Complex>& v) {
@@ -3504,15 +3608,18 @@ public:
         sine_freq_rad = 2.0;
         test_point = {-2.0, 2.0};
         rl_tol_deg = 0.5;
-        pid_enabled = true;
-        kp = 1.5; ki = 2.2; kd = 0.05; deriv_filter_n = 20.0;
+        pid_use_deriv_filter_s = false;
+        deriv_filter_n = 20.0;
+        ctrl_view_mode_s = 0;
+        kp = 1.5; ki = 2.2; kd = 0.05;
+        syncPidGainsToCompensator();
+        setControllerEnabledS(false);
         max_k_slider = 100.0;
 
         unity_feedback_s = true;
         h_num_str = "1"; h_den_str = "1";
         h_poles.clear(); h_zeros.clear(); h_gain = 1.0;
 
-        comp_enabled_s = false;
         c_num_str = "1";
         c_den_str = "1";
         c_poles.clear();
@@ -3558,6 +3665,9 @@ public:
         s.setValue("s/c_gain", c_gain);
         s.setValue("s/c_num", QString::fromStdString(c_num_str));
         s.setValue("s/c_den", QString::fromStdString(c_den_str));
+        s.setValue("s/use_deriv_filter", pid_use_deriv_filter_s);
+        s.setValue("s/deriv_filter_n", deriv_filter_n);
+        s.setValue("s/ctrl_view_mode", ctrl_view_mode_s);
 
         s.setValue("z/poles", serializeComplexVec(z_poles));
         s.setValue("z/zeros", serializeComplexVec(z_zeros));
@@ -3628,6 +3738,14 @@ public:
         c_gain         = s.value("s/c_gain", 1.0).toDouble();
         c_num_str      = s.value("s/c_num", "1").toString().toStdString();
         c_den_str      = s.value("s/c_den", "1").toString().toStdString();
+
+        pid_use_deriv_filter_s = s.value("s/use_deriv_filter", false).toBool();
+        deriv_filter_n         = s.value("s/deriv_filter_n", 20.0).toDouble();
+        ctrl_view_mode_s       = std::clamp(s.value("s/ctrl_view_mode", comp_enabled_s ? 1 : 0).toInt(), 0, 1);
+        if (ctrl_view_mode_s == 0 && !isFinitePoleCompensatorS()) {
+            syncPidGainsToCompensator();
+        }
+        pid_enabled = comp_enabled_s;
 
         z_poles = deserializeComplexVec(s.value("z/poles").toString());
         z_zeros = deserializeComplexVec(s.value("z/zeros").toString());

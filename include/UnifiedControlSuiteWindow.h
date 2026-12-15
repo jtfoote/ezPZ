@@ -151,6 +151,7 @@ public:
                     model.zeros = rl_tab->zeros_card->getValues();
                     rl_tab->fb_bar->syncToModelS(&model);
                 } else if (cur == 1 && pid_tab) {
+                    if (pid_tab->ctrl_card) pid_tab->ctrl_card->syncToModelS(&model);
                     model.poles = pid_tab->poles_card->getValues();
                     model.zeros = pid_tab->zeros_card->getValues();
                     pid_tab->fb_bar->syncToModelS(&model);
@@ -184,10 +185,8 @@ public:
 
         // 7-Tab Stack
         stack = new QStackedWidget();
-        rl_tab = new RootLocusTab(&model, [this](double k_val) {
-            model.pid_enabled = true;
-            model.kp = k_val; model.ki = 0.0; model.kd = 0.0;
-            pid_tab->loadFromModel();
+        rl_tab = new RootLocusTab(&model, [this](double) {
+            refreshAllTabs();
             switchTab(1);
         });
         pid_tab = new PIDTimeResponseTab(&model);
@@ -261,6 +260,7 @@ public:
             rl_tab->fb_bar->syncToModelS(&model);
             rl_tab->evaluateCurrent(false);
         } else if (idx == 1 && pid_tab) {
+            if (pid_tab->ctrl_card) pid_tab->ctrl_card->syncToModelS(&model);
             model.poles = pid_tab->poles_card->getValues();
             model.zeros = pid_tab->zeros_card->getValues();
             pid_tab->fb_bar->syncToModelS(&model);
