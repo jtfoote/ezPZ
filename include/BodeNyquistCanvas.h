@@ -738,12 +738,16 @@ public:
             std::tie(b_fb, a_fb) = DiscreteFilterSimulator::toCausalBA(n_fb, d_fb);
         }
 
+        bool z_ctrl_on = model->isControllerEnabledZ() || include_pid;
         Poly num, den;
-        if (!include_pid) {
+        if (!z_ctrl_on) {
             num = b_h;
             den = a_h;
         } else {
-            auto [num_c, den_c] = DiscreteFilterSimulator::buildDiscretePid(model->d_kp, model->d_ki, model->d_kd, ts, true);
+            auto [raw_nc, raw_dc] = model->isControllerEnabledZ()
+                ? model->activeControllerPolynomialsZ()
+                : DiscreteFilterSimulator::buildDiscretePid(model->d_kp, model->d_ki, model->d_kd, ts, true);
+            auto [num_c, den_c] = DiscreteFilterSimulator::toCausalBA(raw_nc, raw_dc);
             Poly nf = polyMul(num_c, b_h);
             Poly df = polyMul(den_c, a_h);
             Poly nl = polyMul(nf, b_fb);
@@ -787,7 +791,7 @@ public:
         }
 
         // Discrete Ghost overlay when Discrete PID is active
-        if (include_pid) {
+        if (z_ctrl_on) {
             res.has_ghost = true;
             res.ghost_mag_db.resize(n_pts);
             res.ghost_phase_deg.resize(n_pts);

@@ -3089,7 +3089,14 @@ struct DiscreteSimulationConfig {
     double input_magnitude = 1.0;
     double sine_freq_rad = 2.0;
     double ts = 0.05;
-    bool pid_enabled = true;
+    bool pid_enabled = false;
+    bool use_exact_comp_tf = false;
+    int disc_pid_method = 0; // 0 = Backward-Euler, 1 = Tustin
+    bool use_deriv_filter = false;
+    double deriv_filter_n = 20.0;
+    std::vector<Complex> cz_poles;
+    std::vector<Complex> cz_zeros;
+    double cz_gain = 1.0;
     double kp = 1.0, ki = 0.5, kd = 0.02;
     bool closed_loop = false;
     std::string signal_type = "Step";
@@ -3156,22 +3163,83 @@ public:
         return oss.str();
     }
 
-    static std::pair<Poly, Poly> buildDiscretePid(double kp, double ki, double kd, double ts, bool pid_enabled = true) {
+    static std::pair<Poly, Poly> buildDiscretePid(
+        double kp, double ki, double kd, double ts,
+        bool pid_enabled = true,
+        int method = 0,          // 0 = Backward-Euler, 1 = Tustin
+        bool use_filter = false,
+        double n_filter = 20.0)
+    {
         if (!pid_enabled) return {{Complex(1.0, 0.0)}, {Complex(1.0, 0.0)}};
         double t = std::max(ts, 1e-5);
         bool has_i = std::abs(ki) > 1e-12;
         bool has_d = std::abs(kd) > 1e-12;
         if (!has_i && !has_d) return {{Complex(kp, 0.0)}, {Complex(1.0, 0.0)}};
-        if (has_i && !has_d)  return {{Complex(kp + ki * t, 0.0), Complex(-kp, 0.0)}, {Complex(1.0, 0.0), Complex(-1.0, 0.0)}};
-        if (!has_i && has_d) {
-            double kdt = kd / t;
-            return {{Complex(kp + kdt, 0.0), Complex(-kdt, 0.0)}, {Complex(1.0, 0.0), Complex(0.0, 0.0)}};
+
+        if (method == 1) {
+            // Tustin (Bilinear): s = (2/Ts)*(z - 1)/(z + 1)
+            auto [ns, ds] = ComplexTransferFunctionSimulator::buildPidPolynomials(
+                kp, ki, kd, n_filter, true, use_filter);
+            size_t M = std::max(ns.size(), ds.size()) - 1;
+            double c = 2.0 / t;
+            Poly zm1 = {Complex(1.0, 0.0), Complex(-1.0, 0.0)};
+            Poly zp1 = {Complex(1.0, 0.0), Complex(1.0, 0.0)};
+
+            auto mapPoly = [&](const Poly& ps) {
+                Poly acc = {Complex(0.0, 0.0)};
+                size_t deg_p = ps.size() - 1;
+                for (size_t idx = 0; idx < ps.size(); ++idx) {
+                    size_t k = deg_p - idx;
+                    if (std::abs(ps[idx]) < 1e-15) continue;
+                    Poly term = {ps[idx] * std::pow(c, static_cast<double>(k))};
+                    for (size_t j = 0; j < k; ++j) term = polyMul(term, zm1);
+                    for (size_t j = 0; j < M - k; ++j) term = polyMul(term, zp1);
+                    acc = polyAdd(acc, term);
+                }
+                return polyTrim(acc, 1e-13);
+            };
+            Poly nz = mapPoly(ns);
+            Poly dz = mapPoly(ds);
+            if (!dz.empty() && std::abs(dz[0]) > 1e-14) {
+                Complex lead = dz[0];
+                nz = polyScale(nz, 1.0 / lead);
+                dz = polyScale(dz, 1.0 / lead);
+            }
+            return {nz, dz};
         }
-        double kdt = kd / t, kit = ki * t;
-        return {
-            {Complex(kp + kit + kdt, 0.0), Complex(-(kp + 2.0 * kdt), 0.0), Complex(kdt, 0.0)},
-            {Complex(1.0, 0.0), Complex(-1.0, 0.0), Complex(0.0, 0.0)}
-        };
+
+        // Default Method 0: Backward-Euler s = (z - 1) / (Ts * z)
+        if (!use_filter) {
+            if (has_i && !has_d) {
+                return {{Complex(kp + ki * t, 0.0), Complex(-kp, 0.0)},
+                        {Complex(1.0, 0.0), Complex(-1.0, 0.0)}};
+            }
+            if (!has_i && has_d) {
+                double kdt = kd / t;
+                return {{Complex(kp + kdt, 0.0), Complex(-kdt, 0.0)},
+                        {Complex(1.0, 0.0), Complex(0.0, 0.0)}};
+            }
+            double kdt = kd / t, kit = ki * t;
+            return {
+                {Complex(kp + kit + kdt, 0.0), Complex(-(kp + 2.0 * kdt), 0.0), Complex(kdt, 0.0)},
+                {Complex(1.0, 0.0), Complex(-1.0, 0.0), Complex(0.0, 0.0)}
+            };
+        }
+
+        // Backward-Euler with Derivative Filter N: D(z) = (Kd*N*(z - 1)) / ((1 + N*Ts)*z - 1)
+        double nf = std::max(n_filter, 0.1);
+        double a_f = 1.0 + nf * t;
+        double d_g = (kd * nf) / a_f;
+        double p_f = 1.0 / a_f;
+        Poly num_p = {Complex(kp, 0.0)}, den_p = {Complex(1.0, 0.0)};
+        if (has_i) {
+            num_p = {Complex(kp + ki * t, 0.0), Complex(-kp, 0.0)};
+            den_p = {Complex(1.0, 0.0), Complex(-1.0, 0.0)};
+        }
+        Poly num_d = {Complex(d_g, 0.0), Complex(-d_g, 0.0)};
+        Poly den_d = {Complex(1.0, 0.0), Complex(-p_f, 0.0)};
+        return {polyTrim(polyAdd(polyMul(num_p, den_d), polyMul(num_d, den_p))),
+                polyTrim(polyMul(den_p, den_d))};
     }
 
     static std::vector<Complex> simulateDiffEq(const Poly& num_z, const Poly& den_z, const std::vector<double>& x_seq) {
@@ -3275,7 +3343,19 @@ public:
             std::tie(b_fb, a_fb) = toCausalBA(n_fb, d_fb);
         }
 
-        auto [num_c, den_c] = buildDiscretePid(cfg.kp, cfg.ki, cfg.kd, ts, cfg.pid_enabled);
+        Poly num_c = {Complex(1.0, 0.0)}, den_c = {Complex(1.0, 0.0)};
+        if (cfg.closed_loop && cfg.pid_enabled) {
+            if (cfg.use_exact_comp_tf) {
+                Poly nz = polyScale(polyFromRoots(cfg.cz_zeros), Complex(cfg.cz_gain, 0.0));
+                Poly dz = polyFromRoots(cfg.cz_poles);
+                std::tie(num_c, den_c) = toCausalBA(nz, dz);
+            } else {
+                auto [nc_z, dc_z] = buildDiscretePid(
+                    cfg.kp, cfg.ki, cfg.kd, ts, true,
+                    cfg.disc_pid_method, cfg.use_deriv_filter, cfg.deriv_filter_n);
+                std::tie(num_c, den_c) = toCausalBA(nc_z, dc_z);
+            }
+        }
         Poly num_f  = polyMul(num_c, b_h);
         Poly den_f  = polyMul(den_c, a_h);
         Poly num_l  = polyMul(num_f, b_fb);
@@ -3395,8 +3475,176 @@ public:
     Complex z_test_point = {0.68, 0.32};
     double z_rl_tol_deg = 0.5;
 
-    bool d_pid_enabled = true;
+    bool d_pid_enabled = false;
     double d_kp = 1.0, d_ki = 0.5, d_kd = 0.02;
+    int d_pid_method = 0; // 0 = Backward-Euler, 1 = Tustin
+    bool d_use_deriv_filter = false;
+    double d_deriv_filter_n = 20.0;
+    int ctrl_view_mode_z = 0; // 0 = PID Gains, 1 = Pole-Zero C(z)
+
+    bool comp_enabled_z = false;
+    std::string cz_num_str = "1", cz_den_str = "1";
+    std::vector<Complex> cz_poles, cz_zeros;
+    double cz_gain = 1.0;
+
+    bool isControllerEnabledZ() const { return comp_enabled_z; }
+
+    void setControllerEnabledZ(bool en) {
+        comp_enabled_z = en;
+        d_pid_enabled  = en;
+    }
+
+    void syncDiscretePidToCompensator() {
+        auto [nc, dc] = DiscreteFilterSimulator::buildDiscretePid(
+            d_kp, d_ki, d_kd, ts, true, d_pid_method, d_use_deriv_filter, d_deriv_filter_n);
+        nc = polyTrim(nc, 1e-14);
+        dc = polyTrim(dc, 1e-14);
+        double lead_n = nc.empty() ? 0.0 : nc.front().real();
+        double lead_d = (dc.empty() || std::abs(dc.front().real()) < 1e-14) ? 1.0 : dc.front().real();
+        cz_gain  = lead_n / lead_d;
+        cz_zeros = (std::abs(lead_n) > 1e-14) ? solvePolynomialRoots(nc) : std::vector<Complex>{};
+        cz_poles = solvePolynomialRoots(dc);
+        cz_num_str = formatPolynomialFromRoots(cz_zeros, "z");
+        cz_den_str = formatPolynomialFromRoots(cz_poles, "z");
+    }
+
+    bool isCustomPoleZeroCompensatorZ() const {
+        if (!comp_enabled_z) return false;
+        // Compare active (cz_poles, cz_zeros) against what current PID settings generate
+        auto [nc, dc] = DiscreteFilterSimulator::buildDiscretePid(
+            d_kp, d_ki, d_kd, ts, true, d_pid_method, d_use_deriv_filter, d_deriv_filter_n);
+        auto p_exp = solvePolynomialRoots(polyTrim(dc, 1e-14));
+        if (p_exp.size() != cz_poles.size() || cz_zeros.size() > 2) return true;
+        std::vector<bool> used(p_exp.size(), false);
+        for (const auto& cp : cz_poles) {
+            bool hit = false;
+            for (size_t j = 0; j < p_exp.size(); ++j) {
+                if (!used[j] && std::abs(cp - p_exp[j]) < 1e-3) { used[j] = true; hit = true; break; }
+            }
+            if (!hit) return true;
+        }
+        return false;
+    }
+
+    void syncDiscreteCompensatorToPidGains() {
+        d_pid_enabled = comp_enabled_z;
+        double t = std::max(ts, 1e-5);
+        // Pure P: C(z) = Kc
+        if (cz_zeros.empty() && cz_poles.empty()) {
+            d_kp = cz_gain; d_ki = 0.0; d_kd = 0.0;
+            d_use_deriv_filter = false;
+            return;
+        }
+        // Backward-Euler PI: C(z) = Kc * (z - z0) / (z - 1)
+        if (d_pid_method == 0 && !d_use_deriv_filter &&
+            cz_zeros.size() == 1 && cz_poles.size() == 1 && std::abs(cz_poles[0] - Complex(1.0, 0.0)) < 1e-4) {
+            double z0 = cz_zeros[0].real();
+            d_kp = cz_gain * z0;
+            d_ki = (cz_gain - d_kp) / t;
+            d_kd = 0.0;
+            return;
+        }
+        // Backward-Euler PD: C(z) = Kc * (z - z0) / z
+        if (d_pid_method == 0 && !d_use_deriv_filter &&
+            cz_zeros.size() == 1 && cz_poles.size() == 1 && std::abs(cz_poles[0]) < 1e-4) {
+            double kdt = cz_gain * cz_zeros[0].real();
+            d_kd = kdt * t;
+            d_kp = cz_gain - kdt;
+            d_ki = 0.0;
+            return;
+        }
+        // Backward-Euler PID: C(z) = Kc * (z - z1)(z - z2) / (z*(z - 1))
+        if (d_pid_method == 0 && !d_use_deriv_filter && cz_zeros.size() == 2 && cz_poles.size() == 2) {
+            bool has_0 = (std::abs(cz_poles[0]) < 1e-4) || (std::abs(cz_poles[1]) < 1e-4);
+            bool has_1 = (std::abs(cz_poles[0] - 1.0) < 1e-4) || (std::abs(cz_poles[1] - 1.0) < 1e-4);
+            if (has_0 && has_1) {
+                Poly np = polyFromRoots(cz_zeros);
+                double b0 = cz_gain;
+                double b1 = cz_gain * np[1].real();
+                double b2 = cz_gain * np[2].real();
+                double kdt = b2;
+                d_kd = kdt * t;
+                d_kp = -b1 - 2.0 * kdt;
+                d_ki = (b0 - d_kp - kdt) / t;
+                return;
+            }
+        }
+    }
+
+    // Discretize active continuous C(s) -> C(z) via Tustin s = (2/Ts)*(z-1)/(z+1)
+    void importContinuousControllerToZ() {
+        double t = std::max(ts, 1e-5);
+        auto [ns, ds] = isControllerEnabledS()
+            ? activeControllerPolynomialsS()
+            : ComplexTransferFunctionSimulator::buildPidPolynomials(kp, ki, kd, deriv_filter_n, true, pid_use_deriv_filter_s);
+        size_t M = std::max(ns.size(), ds.size()) - 1;
+        double c = 2.0 / t;
+        Poly zm1 = {Complex(1.0, 0.0), Complex(-1.0, 0.0)};
+        Poly zp1 = {Complex(1.0, 0.0), Complex(1.0, 0.0)};
+        auto mapP = [&](const Poly& ps) {
+            Poly acc = {Complex(0.0, 0.0)};
+            size_t deg_p = ps.size() - 1;
+            for (size_t idx = 0; idx < ps.size(); ++idx) {
+                size_t k = deg_p - idx;
+                if (std::abs(ps[idx]) < 1e-15) continue;
+                Poly term = {ps[idx] * std::pow(c, static_cast<double>(k))};
+                for (size_t j = 0; j < k; ++j) term = polyMul(term, zm1);
+                for (size_t j = 0; j < M - k; ++j) term = polyMul(term, zp1);
+                acc = polyAdd(acc, term);
+            }
+            return polyTrim(acc, 1e-13);
+        };
+        Poly nz = mapP(ns), dz = mapP(ds);
+        double lead_n = nz.empty() ? 1.0 : nz.front().real();
+        double lead_d = (dz.empty() || std::abs(dz.front().real()) < 1e-14) ? 1.0 : dz.front().real();
+        cz_gain  = lead_n / lead_d;
+        cz_zeros = solvePolynomialRoots(nz);
+        cz_poles = solvePolynomialRoots(dz);
+        cz_num_str = formatPolynomialFromRoots(cz_zeros, "z");
+        cz_den_str = formatPolynomialFromRoots(cz_poles, "z");
+        ctrl_view_mode_z = 1;
+        setControllerEnabledZ(true);
+    }
+
+    std::pair<Poly, Poly> activeControllerPolynomialsZ() const {
+        if (!comp_enabled_z) return {{Complex(1.0, 0.0)}, {Complex(1.0, 0.0)}};
+        if (ctrl_view_mode_z == 1 || isCustomPoleZeroCompensatorZ()) {
+            return {polyScale(polyFromRoots(cz_zeros), Complex(cz_gain, 0.0)), polyFromRoots(cz_poles)};
+        }
+        return DiscreteFilterSimulator::buildDiscretePid(
+            d_kp, d_ki, d_kd, ts, true, d_pid_method, d_use_deriv_filter, d_deriv_filter_n);
+    }
+
+    void applyZRootLocusLoopGain(double rl_k) {
+        if (!std::isfinite(rl_k) || rl_k < 0.0) return;
+        if (comp_enabled_z) {
+            double old_cg = (std::abs(cz_gain) > 1e-12) ? cz_gain : 1.0;
+            double ratio  = rl_k / old_cg;
+            cz_gain = rl_k;
+            if (!isCustomPoleZeroCompensatorZ()) {
+                d_kp *= ratio;
+                d_ki *= ratio;
+                d_kd *= ratio;
+            }
+        } else {
+            setControllerEnabledZ(true);
+            ctrl_view_mode_z = 0;
+            d_kp = rl_k; d_ki = 0.0; d_kd = 0.0;
+            syncDiscretePidToCompensator();
+        }
+    }
+
+    std::vector<Complex> uncompensatedLoopPolesZ() const {
+        auto out = z_poles;
+        if (!unity_feedback_z) out.insert(out.end(), hz_fb_poles.begin(), hz_fb_poles.end());
+        return out;
+    }
+
+    std::vector<Complex> uncompensatedLoopZerosZ() const {
+        auto out = z_zeros;
+        if (!unity_feedback_z) out.insert(out.end(), hz_fb_zeros.begin(), hz_fb_zeros.end());
+        return out;
+    }
 
     std::optional<SimulationResult> last_sim_result;
     std::optional<DiscreteSimulationResult> last_discrete_result;
@@ -3575,6 +3823,7 @@ public:
         std::tie(z_poles, z_zeros, filter_gain) = DiscreteFilterSimulator::designFilterPreset("butter_lp", 0.25, 0.05);
         if (!z_poles.empty()) z_test_point = z_poles[0];
         syncPidGainsToCompensator();
+        syncDiscretePidToCompensator();
     }
 
     static QString serializeComplexVec(const std::vector<Complex>& v) {
@@ -3631,8 +3880,12 @@ public:
         ts = 0.05;
         z_test_point = z_poles.empty() ? Complex(0.68, 0.32) : z_poles[0];
         z_rl_tol_deg = 0.5;
-        d_pid_enabled = true;
         d_kp = 1.0; d_ki = 0.5; d_kd = 0.02;
+        setControllerEnabledZ(false);
+        ctrl_view_mode_z = 0;
+        d_pid_method = 0;
+        d_use_deriv_filter = false;
+        syncDiscretePidToCompensator();
 
         unity_feedback_z = true;
         hz_fb_num_str = "1"; hz_fb_den_str = "1";
@@ -3684,6 +3937,16 @@ public:
         s.setValue("z/unity_fb", unity_feedback_z);
         s.setValue("z/h_num", QString::fromStdString(hz_fb_num_str));
         s.setValue("z/h_den", QString::fromStdString(hz_fb_den_str));
+        s.setValue("z/comp_enabled", comp_enabled_z);
+        s.setValue("z/cz_poles", serializeComplexVec(cz_poles));
+        s.setValue("z/cz_zeros", serializeComplexVec(cz_zeros));
+        s.setValue("z/cz_gain", cz_gain);
+        s.setValue("z/cz_num", QString::fromStdString(cz_num_str));
+        s.setValue("z/cz_den", QString::fromStdString(cz_den_str));
+        s.setValue("z/pid_method", d_pid_method);
+        s.setValue("z/use_deriv_filter", d_use_deriv_filter);
+        s.setValue("z/deriv_filter_n", d_deriv_filter_n);
+        s.setValue("z/ctrl_view_mode", ctrl_view_mode_z);
 
         s.setValue("app/prec_mode", QString::fromStdString(PRECISION.mode));
         s.setValue("app/dec_sub1", PRECISION.dec_sub1);
@@ -3716,7 +3979,7 @@ public:
         sine_freq_rad = s.value("s/sine_freq_rad", 2.0).toDouble();
         test_point = Complex(s.value("s/tp_re", -2.0).toDouble(), s.value("s/tp_im", 2.0).toDouble());
         rl_tol_deg = s.value("s/rl_tol", 0.5).toDouble();
-        pid_enabled = s.value("s/pid_enabled", true).toBool();
+        pid_enabled = s.value("s/pid_enabled", false).toBool();
         kp = s.value("s/kp", 1.5).toDouble();
         ki = s.value("s/ki", 2.2).toDouble();
         kd = s.value("s/kd", 0.05).toDouble();
@@ -3754,7 +4017,7 @@ public:
         ts = s.value("z/ts", 0.05).toDouble();
         z_test_point = Complex(s.value("z/tp_re", 0.68).toDouble(), s.value("z/tp_im", 0.32).toDouble());
         z_rl_tol_deg = s.value("z/rl_tol", 0.5).toDouble();
-        d_pid_enabled = s.value("z/pid_enabled", true).toBool();
+        d_pid_enabled = s.value("z/pid_enabled", false).toBool();
         d_kp = s.value("z/kp", 1.0).toDouble();
         d_ki = s.value("z/ki", 0.5).toDouble();
         d_kd = s.value("z/kd", 0.02).toDouble();
@@ -3769,6 +4032,20 @@ public:
                 hz_fb_gain = pn.leading_gain / std::max(std::abs(pd.leading_gain), 1e-12);
             } catch (...) {}
         }
+        comp_enabled_z     = s.value("z/comp_enabled", false).toBool();
+        cz_poles           = deserializeComplexVec(s.value("z/cz_poles").toString());
+        cz_zeros           = deserializeComplexVec(s.value("z/cz_zeros").toString());
+        cz_gain            = s.value("z/cz_gain", 1.0).toDouble();
+        cz_num_str         = s.value("z/cz_num", "1").toString().toStdString();
+        cz_den_str         = s.value("z/cz_den", "1").toString().toStdString();
+        d_pid_method       = std::clamp(s.value("z/pid_method", 0).toInt(), 0, 1);
+        d_use_deriv_filter = s.value("z/use_deriv_filter", false).toBool();
+        d_deriv_filter_n   = s.value("z/deriv_filter_n", 20.0).toDouble();
+        ctrl_view_mode_z   = std::clamp(s.value("z/ctrl_view_mode", comp_enabled_z ? 1 : 0).toInt(), 0, 1);
+        if (ctrl_view_mode_z == 0 && !isCustomPoleZeroCompensatorZ()) {
+            syncDiscretePidToCompensator();
+        }
+        d_pid_enabled = comp_enabled_z;
 
         routh_mode        = std::clamp(s.value("routh/mode", 0).toInt(), 0, 2);
         routh_custom_poly = s.value("routh/custom_poly", "s^4 + 6s^3 + 21s^2 + (26 + K)s + 6K").toString().toStdString();
@@ -3809,14 +4086,20 @@ public:
         return out;
     }
     std::vector<Complex> effectiveLoopPolesZ() const {
-        auto out = z_poles;
-        if (!unity_feedback_z) out.insert(out.end(), hz_fb_poles.begin(), hz_fb_poles.end());
+        auto out = uncompensatedLoopPolesZ();
+        if (comp_enabled_z) out.insert(out.end(), cz_poles.begin(), cz_poles.end());
         return out;
     }
     std::vector<Complex> effectiveLoopZerosZ() const {
-        auto out = z_zeros;
-        if (!unity_feedback_z) out.insert(out.end(), hz_fb_zeros.begin(), hz_fb_zeros.end());
+        auto out = uncompensatedLoopZerosZ();
+        if (comp_enabled_z) out.insert(out.end(), cz_zeros.begin(), cz_zeros.end());
         return out;
+    }
+    double uncompensatedLoopGainZ() const {
+        return filter_gain * (unity_feedback_z ? 1.0 : hz_fb_gain);
+    }
+    double effectiveLoopGainZ() const {
+        return uncompensatedLoopGainZ() * (comp_enabled_z ? cz_gain : 1.0);
     }
     double uncompensatedLoopGainS() const {
         return plant_gain * (unity_feedback_s ? 1.0 : h_gain);

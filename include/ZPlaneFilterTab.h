@@ -1,12 +1,11 @@
 #pragma once
 #include "PIDTimeResponseTab.h"
 
-
 // =============================================================================
-// Tab 3: z-Plane & Digital Filter Root Locus View (Full Python Parity)
+// Tab 3: z-Plane & Digital Filter Root Locus View (With Unified Controller C(z))
 // =============================================================================
 class ZPlaneFilterTab : public QWidget {
-    Q_OBJECT
+ Q_OBJECT
 public:
     SharedSystemModel* model;
     std::function<void(double)> onSendToDiscreteSim;
@@ -15,10 +14,13 @@ public:
     QLabel *tp_lbl1, *tp_lbl2, *poly_status_lbl;
     MathFormulaWidget* tf_math_w;
     PoleZeroEditorCard *poles_card, *zeros_card;
+    UnifiedDiscreteControllerCard* comp_z_card = nullptr;
     QComboBox *preset_combo;
     QRadioButton *cart_radio, *polar_radio;
     QCheckBox* chk_tp_show = nullptr;
+    QCheckBox* chk_ghost_rl = nullptr;
     bool is_polar_mode = false;
+    double last_z_gain = 1.0;
 
     QFrame* rl_banner;
     QLabel *banner_title, *banner_right, *banner_sub;
@@ -46,9 +48,9 @@ public:
         auto* poly_l = new QVBoxLayout(poly_card);
         poly_l->setContentsMargins(10, 6, 10, 6);
         auto* poly_hdr = new QHBoxLayout();
-        auto* t1 = new QLabel("Filter  H(z) = Kd · Num(z) / Den(z)");
-        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_ASYMP));
-        auto* solve_btn = makeActionBtn("Solve Zeros & Poles ➔", Theme::ACCENT_PID);
+        auto* t1 = new QLabel("Plant / Filter  H(z) = Kd · Num(z) / Den(z)");
+        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
+        auto* solve_btn = makeActionBtn("Solve", Theme::ACCENT_ASYMP);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         poly_hdr->addWidget(t1, 1); poly_hdr->addWidget(solve_btn);
         poly_l->addLayout(poly_hdr);
@@ -56,18 +58,17 @@ public:
         auto* pgrid = new QGridLayout();
         num_edit = makeDarkEntry();
         den_edit = makeDarkEntry();
-        auto* nl = new QLabel("Num(z):"); nl->setStyleSheet("color: #38bdf8; font-family: Monospace; font-weight: bold; border:none;");
-        auto* dl = new QLabel("Den(z):"); dl->setStyleSheet("color: #ff5f56; font-family: Monospace; font-weight: bold; border:none;");
+        auto* nl = new QLabel("Num(z):"); nl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
+        auto* dl = new QLabel("Den(z):"); dl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
         pgrid->addWidget(nl, 0, 0); pgrid->addWidget(num_edit, 0, 1);
         pgrid->addWidget(dl, 0, 2); pgrid->addWidget(den_edit, 0, 3);
         poly_l->addLayout(pgrid);
 
         poly_status_lbl = new QLabel("Enter z-polynomials (e.g. z^2-0.94z+0.33) and press Enter / Solve");
         poly_status_lbl->setWordWrap(true);
-        poly_status_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
+        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
         poly_l->addWidget(poly_status_lbl);
 
-        // 2. Editable H(z) z-Poles (×) & z-Zeros (○) Tables directly inside poly_card
         auto* pz_row = new QHBoxLayout();
         pz_row->setContentsMargins(0, 2, 0, 2);
         pz_row->setSpacing(6);
@@ -92,21 +93,36 @@ public:
         poly_l->addWidget(tf_math_w);
         left_v->addWidget(poly_card);
 
+        // 2. Unified Discrete Series Controller C(z) Card
+        comp_z_card = new UnifiedDiscreteControllerCard();
+        left_v->addWidget(comp_z_card);
+        comp_z_card->onChanged = [this]() {
+            if (updating_ui) return;
+            comp_z_card->syncToModelZ(model);
+            if (model->isControllerEnabledZ() && chk_ghost_rl && !chk_ghost_rl->isChecked()) {
+                updating_ui = true;
+                chk_ghost_rl->setChecked(true);
+                updating_ui = false;
+            }
+            evaluateCurrent(true);
+        };
+
         // 3. Digital Filter Synthesizer & Test Point z Card
         auto* synth_card = makeCard();
         auto* synth_l = new QVBoxLayout(synth_card);
         synth_l->setContentsMargins(10, 6, 10, 6);
         auto* shdr = new QHBoxLayout();
         auto* st = new QLabel("Filter Preset:");
-        st->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_ASYMP));
+        st->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
         preset_combo = new QComboBox();
         preset_combo->setMinimumWidth(110);
         preset_combo->addItems({
             "Butterworth LPF (2nd)", "Butterworth HPF (2nd)", "Biquad Band-Pass",
             "Biquad Notch", "Moving Avg FIR (4-Tap)", "Tustin from s-Plane G(s)", "Matched z=e^(sTs) from G(s)"
         });
-        preset_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 3px; font-weight: bold; font-size: 11px;").arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
-        auto* synth_btn = makeActionBtn("Synthesize H(z)", Theme::ACCENT_PID);
+        preset_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 3px; font-weight: bold; font-size: 11px;")
+                                    .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        auto* synth_btn = makeActionBtn("Synthesize H(z)", Theme::ACCENT_ASYMP);
         synth_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         shdr->addWidget(st); shdr->addWidget(preset_combo, 1); shdr->addWidget(synth_btn);
         synth_l->addLayout(shdr);
@@ -117,7 +133,7 @@ public:
         ts_edit     = makeDarkEntry(QString::number(model->ts), 46);
         auto* snap_uc_btn = makeActionBtn("z = e^(jΩc)", Theme::ACCENT_ZERO);
         auto addInline = [&](const QString& lbl, QWidget* w) {
-            auto* l = new QLabel(lbl); l->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+            auto* l = new QLabel(lbl); l->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
             sbot->addWidget(l); sbot->addWidget(w);
         };
         addInline("Ωc/π:", cutoff_edit);
@@ -126,10 +142,9 @@ public:
         sbot->addWidget(snap_uc_btn);
         synth_l->addLayout(sbot);
 
-        // Test Point z + Cartesian / Polar Switcher
         auto* tp_hdr = new QHBoxLayout();
         auto* tp_t = new QLabel("Test Point z & Tolerance");
-        tp_t->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
+        tp_t->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
         cart_radio  = new QRadioButton("Cartesian"); cart_radio->setChecked(true);
         polar_radio = new QRadioButton("Polar");
         for (auto* rb : {cart_radio, polar_radio}) {
@@ -139,9 +154,9 @@ public:
         synth_l->addLayout(tp_hdr);
 
         auto* tp_grid = new QGridLayout();
-        tp_lbl1 = new QLabel("Real Re(z)"); tp_lbl1->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        tp_lbl2 = new QLabel("Imag Im(z)"); tp_lbl2->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        auto* l_tl = new QLabel("Tol (±°)"); l_tl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+        tp_lbl1 = new QLabel("Real Re(z)"); tp_lbl1->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        tp_lbl2 = new QLabel("Imag Im(z)"); tp_lbl2->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        auto* l_tl = new QLabel("Tol (±°)"); l_tl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
         tp_v1_edit = makeDarkEntry(QString::number(model->z_test_point.real()));
         tp_v2_edit = makeDarkEntry(QString::number(model->z_test_point.imag()));
         tol_edit   = makeDarkEntry(QString::number(model->z_rl_tol_deg), 55);
@@ -156,9 +171,9 @@ public:
         auto* res_l = new QVBoxLayout(res_card);
         res_l->setContentsMargins(10, 6, 10, 6);
         auto* res_hdr = new QHBoxLayout();
-        auto* rt_lbl = new QLabel("z-Domain & Filter Evaluation");
+        auto* rt_lbl = new QLabel("z-Domain Evaluation");
         rt_lbl->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        auto* send_btn = makeActionBtn("Send H(z) → Discrete Sim ➔", Theme::ACCENT_PID);
+        auto* send_btn = makeActionBtn("Send Gain to Sim", Theme::ACCENT_PID);
         send_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         res_hdr->addWidget(rt_lbl); res_hdr->addStretch(); res_hdr->addWidget(send_btn);
         res_l->addLayout(res_hdr);
@@ -169,7 +184,7 @@ public:
         bl->setContentsMargins(10, 5, 10, 5);
         bl->setSpacing(2);
         auto* btop = new QHBoxLayout();
-        banner_title = new QLabel("✔ BIBO STABLE  •  ON z-LOCUS");
+        banner_title = new QLabel("BIBO STABLE  •  ON z-LOCUS");
         banner_right = new QLabel("max|z_p| = 0.7500");
         btop->addWidget(banner_title); btop->addStretch(); btop->addWidget(banner_right);
         banner_sub = new QLabel("y[k] = ...");
@@ -181,19 +196,19 @@ public:
         auto* mgrid = new QGridLayout();
         auto makeM = [&](int r, int c, const QString& t, QLabel*& out) {
             auto* b = makeCard();
-            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 3px; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
             auto* vl = new QVBoxLayout(b);
             vl->setContentsMargins(6, 3, 6, 3);
-            auto* tl = new QLabel(t); tl->setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: bold; border:none;");
+            auto* tl = new QLabel(t); tl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
             tl->setWordWrap(true);
             out = new QLabel("—"); out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
             out->setWordWrap(true);
             vl->addWidget(tl); vl->addWidget(out);
             mgrid->addWidget(b, r, c);
         };
-        makeM(0, 0, "NET ANGLE ∠H(z)", val_angle);
-        makeM(0, 1, "MAG |H(z)| & dB", val_mag);
-        makeM(1, 0, "RL GAIN K = 1/|H(z)|", val_gain);
+        makeM(0, 0, "NET ANGLE ∠L(z)", val_angle);
+        makeM(0, 1, "MAG |L(z)| & dB", val_mag);
+        makeM(1, 0, "RL GAIN K = 1/|L(z)|", val_gain);
         makeM(1, 1, "EQUIV DAMPING ζ / ωn", val_zeta);
         res_l->addLayout(mgrid);
         left_v->addWidget(res_card);
@@ -214,13 +229,15 @@ public:
         plot_top_row->addWidget(fit_b);
         right_l->addLayout(plot_top_row);
 
-        auto* chk_uc  = new QCheckBox("Unit Circle |z|=1"); chk_uc->setChecked(true);  chk_uc->setStyleSheet("color: #22d3ee; font-weight: bold;");
-        auto* chk_zg  = new QCheckBox("ζ/ωn Grid");         chk_zg->setChecked(true);  chk_zg->setStyleSheet("color: #34d399; font-weight: bold;");
-        auto* chk_rl  = new QCheckBox("Root Locus");        chk_rl->setChecked(true);  chk_rl->setStyleSheet("color: #a855f7; font-weight: bold;");
-        auto* chk_dep = new QCheckBox("Dep/Arr ∠");         chk_dep->setChecked(true); chk_dep->setStyleSheet("color: #f472b6; font-weight: bold;");
-        chk_tp_show   = new QCheckBox("Test Point");        chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet("color: #facc15; font-weight: bold;");
+        chk_ghost_rl  = new QCheckBox("Ghost RL");          chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::TEXT_MUTED));
+        auto* chk_uc  = new QCheckBox("Unit Circle |z|=1"); chk_uc->setChecked(true);  chk_uc->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_ASYMP));
+        auto* chk_zg  = new QCheckBox("ζ/ωn Grid");         chk_zg->setChecked(true);  chk_zg->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_PID));
+        auto* chk_rl  = new QCheckBox("Root Locus");        chk_rl->setChecked(true);  chk_rl->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_LOCUS));
+        auto* chk_dep = new QCheckBox("Dep/Arr ∠");         chk_dep->setChecked(true); chk_dep->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_IMAG));
+        chk_tp_show   = new QCheckBox("Test Point");        chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_ARROW));
 
         auto* chk_flow = new FlowLayout(nullptr, 0, 10, 4);
+        chk_flow->addWidget(chk_ghost_rl);
         chk_flow->addWidget(chk_uc);
         chk_flow->addWidget(chk_zg);
         chk_flow->addWidget(chk_rl);
@@ -259,10 +276,13 @@ public:
             };
             int idx = std::clamp(preset_combo->currentIndex(), 0, static_cast<int>(keys.size()) - 1);
             double wc = parseNumericInput(cutoff_edit->text().toStdString(), 0.25);
-            double ts = parseNumericInput(ts_edit->text().toStdString(), 0.05);
+            double ts = std::max(1e-5, parseNumericInput(ts_edit->text().toStdString(), 0.05));
             std::tie(model->z_poles, model->z_zeros, model->filter_gain) =
                 DiscreteFilterSimulator::designFilterPreset(keys[idx], wc, ts, model->poles, model->zeros, model->plant_gain);
             model->ts = ts;
+            if (model->isControllerEnabledZ() && !model->isCustomPoleZeroCompensatorZ()) {
+                model->syncDiscretePidToCompensator();
+            }
             if (!model->z_poles.empty()) model->z_test_point = model->z_poles[0];
             loadFromModel();
             model->notify("z_plane");
@@ -287,9 +307,25 @@ public:
             if (!updating_ui) onCoordModeSwitch(!checked);
         });
 
-        for (auto* ed : {kd_edit, ts_edit, tp_v1_edit, tp_v2_edit, tol_edit}) {
+        connect(ts_edit, &QLineEdit::editingFinished, this, [this]() {
+            if (updating_ui) return;
+            model->ts = std::max(1e-5, parseNumericInput(ts_edit->text().toStdString(), 0.05));
+            if (!model->isCustomPoleZeroCompensatorZ()) {
+                model->syncDiscretePidToCompensator();
+                if (comp_z_card) comp_z_card->loadFromModelZ(model);
+            }
+            evaluateCurrent(true);
+        });
+
+        for (auto* ed : {kd_edit, tp_v1_edit, tp_v2_edit, tol_edit}) {
             connect(ed, &QLineEdit::textEdited, this, [this]() { if (!updating_ui) evaluateCurrent(true); });
         }
+        connect(chk_ghost_rl, &QCheckBox::toggled, this, [this](bool v) {
+            canvas->show_ghost_locus = v;
+            canvas->ghost_poles = model->uncompensatedLoopPolesZ();
+            canvas->ghost_zeros = model->uncompensatedLoopZerosZ();
+            canvas->update();
+        });
         connect(chk_uc,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_unit_circle = v; canvas->update(); });
         connect(chk_zg,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_zgrid = v; canvas->update(); });
         connect(chk_rl,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_locus = v; canvas->update(); });
@@ -303,20 +339,23 @@ public:
             polar_radio->setEnabled(v);
             canvas->update();
         });
-        connect(fit_b,   &QPushButton::clicked, this, [this]() { canvas->resetView(); });
+        connect(fit_b, &QPushButton::clicked, this, [this]() { canvas->resetView(); });
         connect(send_btn, &QPushButton::clicked, this, [this]() {
-            if (onSendToDiscreteSim) onSendToDiscreteSim(model->filter_gain);
+            if (!std::isfinite(last_z_gain) || last_z_gain < 0.0) return;
+            model->applyZRootLocusLoopGain(last_z_gain);
+            if (comp_z_card) comp_z_card->loadFromModelZ(model);
+            if (onSendToDiscreteSim) onSendToDiscreteSim(last_z_gain);
         });
 
         canvas->onPointSelected = [this](Complex zt) {
             if (chk_tp_show && !chk_tp_show->isChecked()) return;
             updating_ui = true;
             if (!is_polar_mode) {
-                tp_v1_edit->setText(QString::number(zt.real(), 'g', 4));
-                tp_v2_edit->setText(QString::number(zt.imag(), 'g', 4));
+                tp_v1_edit->setText(QString::number(zt.real(), 'g', 5));
+                tp_v2_edit->setText(QString::number(zt.imag(), 'g', 5));
             } else {
-                tp_v1_edit->setText(QString::number(std::abs(zt), 'g', 4));
-                tp_v2_edit->setText(QString::number(std::arg(zt) * 180.0 / PI, 'g', 4));
+                tp_v1_edit->setText(QString::number(std::abs(zt), 'g', 5));
+                tp_v2_edit->setText(QString::number(std::arg(zt) * 180.0 / PI, 'g', 5));
             }
             updating_ui = false;
             evaluateCurrent(false);
@@ -358,15 +397,25 @@ public:
                 throw std::runtime_error("Zero numerator: Num(z) cannot be 0.");
             model->z_zeros = pn.roots;
             model->z_poles = pd.roots;
+            double poly_ratio = pn.leading_gain / pd.leading_gain;
+            if (std::abs(poly_ratio - 1.0) > 1e-9) {
+                model->filter_gain *= poly_ratio;
+                updating_ui = true;
+                kd_edit->setText(QString::number(model->filter_gain, 'g', 5));
+                num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_zeros, "z")));
+                den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->z_poles, "z")));
+                updating_ui = false;
+            }
 
             if (model->z_zeros.size() > model->z_poles.size()) {
                 poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-                poly_status_lbl->setText(QString("⚠ Improper / Non-Causal H(z): deg(Num)=%1 > deg(Den)=%2")
+                poly_status_lbl->setText(QString("Improper / Non-Causal H(z): deg(Num)=%1 > deg(Den)=%2")
                     .arg(model->z_zeros.size()).arg(model->z_poles.size()));
             } else {
-                poly_status_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
-                poly_status_lbl->setText(QString("✔ Solved %1 z-Poles & %2 z-Zeros")
-                    .arg(model->z_poles.size()).arg(model->z_zeros.size()));
+                poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
+                poly_status_lbl->setText(QString("Solved %1 z-Poles & %2 z-Zeros (Kd = %3)")
+                    .arg(model->z_poles.size()).arg(model->z_zeros.size())
+                    .arg(QString::fromStdString(PRECISION.fmt(model->filter_gain))));
             }
 
             poles_card->setValues(model->z_poles);
@@ -374,7 +423,7 @@ public:
             if (fb_bar) fb_bar->syncToModelZ(model);
             evaluateCurrent(true);
         } catch (const std::exception& e) {
-            poly_status_lbl->setText(QString("⚠ Polynomial error: %1").arg(e.what()));
+            poly_status_lbl->setText(QString("Polynomial error: %1").arg(e.what()));
         }
     }
 
@@ -395,6 +444,8 @@ public:
         }
         tol_edit->setText(QString::number(model->z_rl_tol_deg, 'g', 3));
         fb_bar->loadFromModelZ(model);
+        if (comp_z_card) comp_z_card->loadFromModelZ(model);
+        if (chk_ghost_rl && model->isControllerEnabledZ()) chk_ghost_rl->setChecked(true);
         updating_ui = false;
         evaluateCurrent(false);
     }
@@ -409,12 +460,13 @@ public:
         model->z_test_point = zt;
         model->z_rl_tol_deg = tol;
 
-        // Combine H(z) and H_fb(z) poles/zeros for the discrete open-loop return ratio
         auto loop_z_poles = model->effectiveLoopPolesZ();
         auto loop_z_zeros = model->effectiveLoopZerosZ();
-        double loop_z_gain = model->filter_gain * (model->unity_feedback_z ? 1.0 : model->hz_fb_gain);
+        // Keep plant*feedback gain as base factor so RL Gain K equals the controller multiplier Kc!
+        double base_z_gain = model->uncompensatedLoopGainZ();
+        if (std::abs(base_z_gain) < 1e-15) base_z_gain = 1.0;
 
-        tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexZ(model)));
+        tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexZ(model, true)));
 
         Poly nz = polyScale(polyFromRoots(model->z_zeros), Complex(model->filter_gain, 0.0));
         Poly dz = polyFromRoots(model->z_poles);
@@ -422,21 +474,21 @@ public:
         std::string diff_str = DiscreteFilterSimulator::formatDifferenceEquation(b, a);
 
         double max_p_mag = 0.0;
-        for (const auto& p : loop_z_poles) max_p_mag = std::max(max_p_mag, std::abs(p));
+        for (const auto& p : model->z_poles) max_p_mag = std::max(max_p_mag, std::abs(p));
         bool bibo_ok = max_p_mag < 1.0 - 1e-5;
-        QString bibo_tag = bibo_ok ? "BIBO STABLE" : (max_p_mag <= 1.0 + 1e-5 ? "MARGINAL |z|=1" : "UNSTABLE |z|>1");
+        QString bibo_tag = bibo_ok ? "H(z) BIBO STABLE" : (max_p_mag <= 1.0 + 1e-5 ? "H(z) MARGINAL |z|=1" : "H(z) UNSTABLE |z|>1");
 
-        // Evaluate transfer function on combined discrete loop poles & zeros
-        auto ev = evaluateTransferFunction(loop_z_poles, loop_z_zeros, zt, loop_z_gain);
+        auto ev = evaluateTransferFunction(loop_z_poles, loop_z_zeros, zt, base_z_gain);
+        last_z_gain = ev.rl_gain_k;
         double def = computeAngleDeficiency(ev.angle_deg);
-        bool on_rl = ev.at_pole || (std::abs(def) <= tol);
+        bool on_rl = ev.at_pole || ev.at_zero || (std::abs(def) <= tol);
 
         double db_val = (ev.magnitude > 1e-12 && std::isfinite(ev.magnitude)) ? (20.0 * std::log10(ev.magnitude)) : -999.0;
-        val_angle->setText(ev.at_pole ? "Pole (Undef)" : QString::fromStdString(PRECISION.fmt(ev.angle_deg) + "°"));
+        val_angle->setText((ev.at_pole || ev.at_zero) ? "Undefined" : QString::fromStdString(PRECISION.fmt(ev.angle_deg) + "°"));
         val_mag->setText(ev.at_pole ? "Inf (+∞ dB)" : QString("%1 (%2 dB)")
             .arg(QString::fromStdString(PRECISION.fmt(ev.magnitude)))
             .arg(QString::fromStdString(PRECISION.fmt(db_val, true))));
-        val_gain->setText(QString::fromStdString(PRECISION.fmt(ev.rl_gain_k)));
+        val_gain->setText(ev.at_zero ? "Inf" : QString::fromStdString(PRECISION.fmt(ev.rl_gain_k)));
 
         auto zm = computeDominantZMetrics(loop_z_poles, model->ts);
         if (zm.zeta.has_value() && zm.omega_n.has_value()) {
@@ -454,7 +506,7 @@ public:
         QString sub_fg = all_ok ? "#a7f3d0" : "#fde68a";
         QString val_col = on_rl ? Theme::ACCENT_ZERO : Theme::ACCENT_OPEN;
 
-        rl_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1.5px solid %2; border-radius: 5px; }").arg(bg, bd));
+        rl_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }").arg(bg, bd));
         banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
         banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
         banner_sub->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(sub_fg));
@@ -464,13 +516,19 @@ public:
         }
 
         QString rl_tag = on_rl ? "ON z-LOCUS" : QString("OFF z-LOCUS (Δθ=%1°)").arg(QString::fromStdString(PRECISION.fmt(def, true)));
-        banner_title->setText(QString("%1 %2  •  %3").arg(bibo_ok ? "✔" : "⚠", bibo_tag, rl_tag));
+        banner_title->setText(QString("%1  •  %2").arg(bibo_tag, rl_tag));
         banner_right->setText(QString("max|z_p| = %1").arg(QString::fromStdString(PRECISION.fmt(max_p_mag))));
         banner_sub->setText(QString::fromStdString(diff_str));
 
-        // Pass combined discrete loop poles & zeros to the z-plane canvas
         canvas->poles = loop_z_poles;
         canvas->zeros = loop_z_zeros;
+        canvas->loop_gain_factor = base_z_gain;
+        canvas->ghost_poles = model->uncompensatedLoopPolesZ();
+        canvas->ghost_zeros = model->uncompensatedLoopZerosZ();
+        canvas->ghost_loop_gain_factor = base_z_gain;
+        canvas->show_ghost_locus = chk_ghost_rl && chk_ghost_rl->isChecked();
+        canvas->comp_poles = model->isControllerEnabledZ() ? model->cz_poles : std::vector<Complex>{};
+        canvas->comp_zeros = model->isControllerEnabledZ() ? model->cz_zeros : std::vector<Complex>{};
         canvas->test_point = zt;
         canvas->is_on_rl = on_rl;
         canvas->repaint();

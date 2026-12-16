@@ -305,23 +305,32 @@ public:
         return "T(s) = \\frac{" + formatComplexPolyDesc(num_t, "s") + "}{" + formatComplexPolyDesc(den_t, "s") + "}";
     }
 
-    std::string formatActiveLatexZ(const SharedSystemModel* m) const {
+    std::string formatActiveLatexZ(const SharedSystemModel* m, bool include_ctrl = true) const {
+        bool use_ctrl = include_ctrl && m->isControllerEnabledZ();
         if (!show_closed_loop_ts) {
             std::string hz_ltx = formatTransferFunctionLatex(m->z_poles, m->z_zeros, m->filter_gain, "z", "H");
+            if (use_ctrl) {
+                hz_ltx = formatTransferFunctionLatex(m->cz_poles, m->cz_zeros, m->cz_gain, "z", "C") + " , \\; " + hz_ltx;
+            }
             if (!m->unity_feedback_z) {
-                hz_ltx += " , " + formatTransferFunctionLatex(m->hz_fb_poles, m->hz_fb_zeros, m->hz_fb_gain, "z", "H_{\\mathrm{fb}}");
+                hz_ltx += " , \\; " + formatTransferFunctionLatex(m->hz_fb_poles, m->hz_fb_zeros, m->hz_fb_gain, "z", "H_{\\mathrm{fb}}");
             } else {
-                hz_ltx += " , H_{\\mathrm{fb}}(z) = 1";
+                hz_ltx += " , \\; H_{\\mathrm{fb}}(z) = 1";
             }
             return hz_ltx;
         }
         auto [num_g, den_g] = ComplexTransferFunctionSimulator::buildPlantPolynomials(m->z_poles, m->z_zeros, m->filter_gain);
-        std::vector<Complex> num_h = {Complex(1.0, 0.0)}, den_h = {Complex(1.0, 0.0)};
+        auto [num_c, den_c] = use_ctrl
+            ? m->activeControllerPolynomialsZ()
+            : std::make_pair(Poly{Complex(1.0, 0.0)}, Poly{Complex(1.0, 0.0)});
+        Poly num_h = {Complex(1.0, 0.0)}, den_h = {Complex(1.0, 0.0)};
         if (!m->unity_feedback_z) {
             std::tie(num_h, den_h) = ComplexTransferFunctionSimulator::buildPlantPolynomials(m->hz_fb_poles, m->hz_fb_zeros, m->hz_fb_gain);
         }
-        auto num_t = polyMul(num_g, den_h);
-        auto den_t = polyAdd(polyMul(den_g, den_h), polyMul(num_g, num_h));
+        auto num_cg = polyMul(num_c, num_g);
+        auto den_cg = polyMul(den_c, den_g);
+        auto num_t  = polyMul(num_cg, den_h);
+        auto den_t  = polyAdd(polyMul(den_cg, den_h), polyMul(num_cg, num_h));
         return "T(z) = \\frac{" + formatComplexPolyDesc(num_t, "z") + "}{" + formatComplexPolyDesc(den_t, "z") + "}";
     }
 
@@ -966,6 +975,522 @@ private:
 };
 
 using CompensatorConfigCard = UnifiedControllerCard;
+
+// =============================================================================
+// Unified Discrete-Time Series Controller Block: C(z) [PID Gains <-> Pole-Zero]
+// Supports Backward-Euler & Tustin discretization, Filter N, and Import C(s)->C(z)
+// =============================================================================
+class UnifiedDiscreteControllerCard : public QFrame {
+Q_OBJECT
+public:
+QCheckBox* enable_chk = nullptr;
+QPushButton *mode_pid_btn = nullptr, *mode_tf_btn = nullptr, *import_cs_btn = nullptr;
+QWidget *body_w = nullptr;
+QStackedWidget *view_stack = nullptr;
+// Page 0: Discrete PID Gains + Discretization Rule (Euler / Tustin) + Filter N
+QFrame* custom_pz_notice = nullptr;
+QWidget* pid_controls_w = nullptr;
+QComboBox* rule_combo = nullptr;
+QCheckBox* deriv_filter_chk = nullptr;
+QLineEdit *kp_edit = nullptr, *ki_edit = nullptr, *kd_edit = nullptr, *n_filter_edit = nullptr;
+QSlider *kp_slider = nullptr, *ki_slider = nullptr, *kd_slider = nullptr;
+
+// Page 1: Pole-Zero C(z)
+QLineEdit *cz_num_edit = nullptr, *cz_den_edit = nullptr, *kcz_edit = nullptr;
+PoleZeroEditorCard *cz_poles_card = nullptr, *cz_zeros_card = nullptr;
+
+MathFormulaWidget* cz_math_w = nullptr;
+
+int active_mode = 0; // 0 = PID Gains, 1 = Pole-Zero C(z)
+bool updating = false;
+bool p_cards_authoritative = false;
+SharedSystemModel* bound_model = nullptr;
+std::function<void()> onChanged;
+
+explicit UnifiedDiscreteControllerCard(QWidget* parent = nullptr) : QFrame(parent) {
+    setStyleSheet(QString(
+        "UnifiedDiscreteControllerCard { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+    ).arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
+
+    auto* vl = new QVBoxLayout(this);
+    vl->setContentsMargins(10, 7, 10, 7);
+    vl->setSpacing(6);
+
+    // Header Bar
+    auto* hdr = new QHBoxLayout();
+    hdr->setContentsMargins(0, 0, 0, 0);
+    hdr->setSpacing(6);
+
+    enable_chk = new QCheckBox("Controller C(z)");
+    enable_chk->setChecked(false);
+    enable_chk->setCursor(Qt::PointingHandCursor);
+    enable_chk->setStyleSheet(QString(
+        "QCheckBox { color: %1; font-weight: bold; font-size: 11px; border: none; spacing: 6px; }"
+    ).arg(Theme::TEXT_PRIMARY));
+
+    auto* seg_frame = new QFrame();
+    seg_frame->setStyleSheet(QString(
+        "QFrame { background-color: %1; border: 1px solid %2; border-radius: 3px; }"
+    ).arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+    auto* seg_l = new QHBoxLayout(seg_frame);
+    seg_l->setContentsMargins(1, 1, 1, 1);
+    seg_l->setSpacing(1);
+
+    mode_pid_btn = new QPushButton("PID Gains");
+    mode_tf_btn  = new QPushButton("Pole-Zero");
+    for (auto* b : {mode_pid_btn, mode_tf_btn}) {
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFixedHeight(20);
+    }
+    seg_l->addWidget(mode_pid_btn);
+    seg_l->addWidget(mode_tf_btn);
+
+    import_cs_btn = new QPushButton("Import C(s)");
+    import_cs_btn->setCursor(Qt::PointingHandCursor);
+    import_cs_btn->setFixedHeight(22);
+    import_cs_btn->setToolTip("Discretize active s-domain Controller C(s) into C(z) using Tustin at current Ts");
+    import_cs_btn->setStyleSheet(QString(
+        "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 1px 7px; font-size: 10px; font-weight: bold; }"
+        "QPushButton:hover { border-color: %4; color: %4; }"
+    ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT, Theme::ACCENT_ASYMP));
+
+    hdr->addWidget(enable_chk);
+    hdr->addStretch(1);
+    hdr->addWidget(seg_frame);
+    hdr->addWidget(import_cs_btn);
+    vl->addLayout(hdr);
+
+    // Collapsible Body
+    body_w = new QWidget();
+    body_w->setStyleSheet("background: transparent; border: none;");
+    auto* body_l = new QVBoxLayout(body_w);
+    body_l->setContentsMargins(0, 2, 0, 0);
+    body_l->setSpacing(6);
+
+    auto* hairline = new QFrame();
+    hairline->setFixedHeight(1);
+    hairline->setStyleSheet(QString("background-color: %1; border: none;").arg(Theme::BORDER_PANEL));
+    body_l->addWidget(hairline);
+
+    view_stack = new QStackedWidget();
+    view_stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+
+    // Page 0: Discrete PID Gains
+    auto* pid_page = new QWidget();
+    auto* pid_v = new QVBoxLayout(pid_page);
+    pid_v->setContentsMargins(0, 0, 0, 0);
+    pid_v->setSpacing(5);
+
+    custom_pz_notice = new QFrame();
+    custom_pz_notice->setStyleSheet(QString(
+        "QFrame { background-color: %1; border: 1px solid %2; border-radius: 3px; }"
+    ).arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+    auto* fpn_l = new QHBoxLayout(custom_pz_notice);
+    fpn_l->setContentsMargins(8, 5, 8, 5);
+    fpn_l->setSpacing(8);
+    auto* fpn_lbl = new QLabel("Active C(z) uses custom z-poles/zeros (e.g. imported C(s) or digital lead/lag). Edit in Pole-Zero view or reset to PID.");
+    fpn_lbl->setWordWrap(true);
+    fpn_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
+    auto* reset_pid_btn = makeActionBtn("Reset to PID", Theme::ACCENT_ASYMP, Theme::BG_PANEL);
+    reset_pid_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    fpn_l->addWidget(fpn_lbl, 1);
+    fpn_l->addWidget(reset_pid_btn);
+    custom_pz_notice->setVisible(false);
+    pid_v->addWidget(custom_pz_notice);
+
+    pid_controls_w = new QWidget();
+    auto* pc_v = new QVBoxLayout(pid_controls_w);
+    pc_v->setContentsMargins(0, 0, 0, 0);
+    pc_v->setSpacing(5);
+
+    auto* top_tools = new FlowLayout(nullptr, 0, 5, 4);
+    auto makePresetBtn = [&](const QString& txt, std::function<void()> fn) {
+        auto* b = new QPushButton(txt);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFixedHeight(20);
+        b->setStyleSheet(QString(
+            "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px 6px; font-family: Monospace; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { border-color: %4; color: %4; }"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT, Theme::ACCENT_ASYMP));
+        connect(b, &QPushButton::clicked, this, std::move(fn));
+        top_tools->addWidget(b);
+    };
+    makePresetBtn("P",   [this]() { setPidFields(std::max(0.1, curKp()), 0.0, 0.0); });
+    makePresetBtn("PI",  [this]() { setPidFields(std::max(0.1, curKp()), std::abs(curKi()) > 1e-9 ? curKi() : 0.5, 0.0); });
+    makePresetBtn("PD",  [this]() { setPidFields(std::max(0.1, curKp()), 0.0, std::abs(curKd()) > 1e-9 ? curKd() : 0.02); });
+    makePresetBtn("PID", [this]() {
+        setPidFields(std::max(0.1, curKp()),
+                     std::abs(curKi()) > 1e-9 ? curKi() : 0.5,
+                     std::abs(curKd()) > 1e-9 ? curKd() : 0.02);
+    });
+
+    rule_combo = new QComboBox();
+    rule_combo->addItems({"Euler", "Tustin"});
+    rule_combo->setFixedHeight(20);
+    rule_combo->setToolTip("Backward-Euler: pole at z=0 (no Nyquist ringing) | Tustin: trapezoidal s=(2/Ts)(z-1)/(z+1)");
+    rule_combo->setStyleSheet(QString(
+        "QComboBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px 5px; font-size: 10px; font-weight: bold; }"
+    ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+    top_tools->addWidget(rule_combo);
+
+    deriv_filter_chk = new QCheckBox("Filter N:");
+    deriv_filter_chk->setToolTip("Low-pass derivative filter (prevents z=-1 Nyquist ringing when using Tustin PD/PID)");
+    deriv_filter_chk->setStyleSheet(QString("QCheckBox { color: %1; font-size: 10px; font-weight: bold; border: none; }").arg(Theme::TEXT_SECONDARY));
+    n_filter_edit = makeDarkEntry("20.0", 44);
+    n_filter_edit->setFixedHeight(20);
+    n_filter_edit->setEnabled(false);
+    top_tools->addWidget(deriv_filter_chk);
+    top_tools->addWidget(n_filter_edit);
+    pc_v->addLayout(top_tools);
+
+    auto* g_grid = new QGridLayout();
+    g_grid->setContentsMargins(0, 0, 0, 0);
+    g_grid->setHorizontalSpacing(8);
+    g_grid->setVerticalSpacing(4);
+    auto addGainRow = [&](int row, const QString& sym, const QString& init_v, QSlider*& sl, QLineEdit*& ed, double max_v) {
+        auto* l = new QLabel(sym);
+        l->setFixedWidth(26);
+        l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+        sl = new QSlider(Qt::Horizontal);
+        sl->setRange(0, static_cast<int>(max_v * 100.0));
+        ed = makeDarkEntry(init_v, 64);
+        ed->setFixedHeight(22);
+        g_grid->addWidget(l,  row, 0);
+        g_grid->addWidget(sl, row, 1);
+        g_grid->addWidget(ed, row, 2);
+    };
+    addGainRow(0, "Kp", "1.0",  kp_slider, kp_edit, 25.0);
+    addGainRow(1, "Ki", "0.5",  ki_slider, ki_edit, 25.0);
+    addGainRow(2, "Kd", "0.02", kd_slider, kd_edit, 10.0);
+    g_grid->setColumnStretch(1, 1);
+    pc_v->addLayout(g_grid);
+
+    pid_v->addWidget(pid_controls_w);
+    view_stack->addWidget(pid_page);
+
+    // Page 1: Pole-Zero C(z)
+    auto* tf_page = new QWidget();
+    auto* tf_v = new QVBoxLayout(tf_page);
+    tf_v->setContentsMargins(0, 0, 0, 0);
+    tf_v->setSpacing(5);
+
+    auto* p_grid = new QGridLayout();
+    p_grid->setContentsMargins(0, 0, 0, 0);
+    p_grid->setHorizontalSpacing(6);
+    p_grid->setVerticalSpacing(4);
+    auto mkLbl = [](const QString& txt) {
+        auto* l = new QLabel(txt);
+        l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+        return l;
+    };
+    cz_num_edit = makeDarkEntry("1", 50);
+    cz_den_edit = makeDarkEntry("1", 50);
+    kcz_edit    = makeDarkEntry("1.0", 50);
+    auto* solve_cz_btn = makeActionBtn("Apply C(z)", Theme::ACCENT_ASYMP, Theme::BG_INPUT);
+    solve_cz_btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    p_grid->addWidget(mkLbl("Num_c(z):"), 0, 0); p_grid->addWidget(cz_num_edit, 0, 1);
+    p_grid->addWidget(mkLbl("Den_c(z):"), 0, 2); p_grid->addWidget(cz_den_edit, 0, 3);
+    p_grid->addWidget(mkLbl("Gain Kc:"),  1, 0); p_grid->addWidget(kcz_edit,    1, 1);
+    p_grid->addWidget(solve_cz_btn,       1, 2, 1, 2);
+    p_grid->setColumnStretch(1, 1);
+    p_grid->setColumnStretch(3, 1);
+    tf_v->addLayout(p_grid);
+
+    auto* cpz_row = new QHBoxLayout();
+    cpz_row->setContentsMargins(0, 2, 0, 0);
+    cpz_row->setSpacing(6);
+    cz_poles_card = new PoleZeroEditorCard("C(z) z-Poles (×)", Theme::ACCENT_POLE, 0.5);
+    cz_zeros_card = new PoleZeroEditorCard("C(z) z-Zeros (○)", Theme::ACCENT_PID,  0.8);
+    cz_poles_card->peer_card = cz_zeros_card;
+    cz_zeros_card->peer_card = cz_poles_card;
+    cz_poles_card->syncHeightWithPeer();
+    cpz_row->addWidget(cz_poles_card, 1);
+    cpz_row->addWidget(cz_zeros_card, 1);
+    tf_v->addLayout(cpz_row);
+
+    view_stack->addWidget(tf_page);
+    body_l->addWidget(view_stack);
+
+    cz_math_w = new MathFormulaWidget("C(z) = 1", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 9);
+    body_l->addWidget(cz_math_w);
+
+    body_w->setVisible(false);
+    vl->addWidget(body_w);
+    refreshModeButtonsStyle();
+
+    // Connections
+    connect(enable_chk, &QCheckBox::toggled, this, [this](bool en) {
+        body_w->setVisible(en);
+        updateGeometry();
+        if (!updating) emitChanged();
+    });
+
+    connect(mode_pid_btn, &QPushButton::clicked, this, [this]() {
+        if (active_mode == 0) return;
+        active_mode = 0;
+        view_stack->setCurrentIndex(0);
+        refreshModeButtonsStyle();
+        if (bound_model) {
+            bound_model->ctrl_view_mode_z = 0;
+            loadFromModelZ(bound_model);
+        }
+    });
+
+    connect(mode_tf_btn, &QPushButton::clicked, this, [this]() {
+        if (active_mode == 1) return;
+        active_mode = 1;
+        view_stack->setCurrentIndex(1);
+        refreshModeButtonsStyle();
+        if (bound_model) {
+            if (!bound_model->isCustomPoleZeroCompensatorZ()) {
+                bound_model->syncDiscretePidToCompensator();
+            }
+            bound_model->ctrl_view_mode_z = 1;
+            loadFromModelZ(bound_model);
+        }
+    });
+
+    connect(import_cs_btn, &QPushButton::clicked, this, [this]() {
+        if (!bound_model) return;
+        bound_model->importContinuousControllerToZ();
+        loadFromModelZ(bound_model);
+        if (onChanged) onChanged();
+    });
+
+    connect(reset_pid_btn, &QPushButton::clicked, this, [this]() {
+        if (!bound_model) return;
+        bound_model->ctrl_view_mode_z = 0;
+        bound_model->syncDiscretePidToCompensator();
+        loadFromModelZ(bound_model);
+        if (onChanged) onChanged();
+    });
+
+    connect(rule_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+        if (updating) return;
+        // Auto-enable Filter N if switching to Tustin with active Kd so user doesn't hit z=-1 pole unexpectedly
+        if (idx == 1 && std::abs(curKd()) > 1e-9 && !deriv_filter_chk->isChecked()) {
+            updating = true;
+            deriv_filter_chk->setChecked(true);
+            n_filter_edit->setEnabled(true);
+            updating = false;
+        }
+        emitChanged();
+    });
+
+    connect(deriv_filter_chk, &QCheckBox::toggled, this, [this](bool on) {
+        n_filter_edit->setEnabled(on);
+        if (!updating) emitChanged();
+    });
+    connect(n_filter_edit, &QLineEdit::editingFinished, this, [this]() {
+        if (!updating) emitChanged();
+    });
+
+    auto bindSliderEdit = [this](QSlider* sl, QLineEdit* ed) {
+        connect(sl, &QSlider::valueChanged, this, [this, ed](int v) {
+            if (updating) return;
+            updating = true;
+            ed->setText(QString::number(v / 100.0, 'g', 4));
+            updating = false;
+            emitChanged();
+        });
+        connect(ed, &QLineEdit::editingFinished, this, [this, sl, ed]() {
+            if (updating) return;
+            double val = parseNumericInput(ed->text().toStdString(), 0.0);
+            updating = true;
+            if (val * 100.0 > sl->maximum()) sl->setMaximum(static_cast<int>(std::ceil(val * 125.0)));
+            sl->setValue(static_cast<int>(std::round(std::max(0.0, val) * 100.0)));
+            updating = false;
+            emitChanged();
+        });
+    };
+    bindSliderEdit(kp_slider, kp_edit);
+    bindSliderEdit(ki_slider, ki_edit);
+    bindSliderEdit(kd_slider, kd_edit);
+
+    auto onPolyEdited = [this]() {
+        if (updating) return;
+        updating = true;
+        try {
+            auto pn = parsePolynomialInput(cz_num_edit->text().toStdString());
+            auto pd = parsePolynomialInput(cz_den_edit->text().toStdString());
+            cz_zeros_card->setValues(pn.roots);
+            cz_poles_card->setValues(pd.roots);
+        } catch (...) {}
+        updating = false;
+        emitChanged();
+    };
+    connect(cz_num_edit,  &QLineEdit::returnPressed,   this, onPolyEdited);
+    connect(cz_den_edit,  &QLineEdit::returnPressed,   this, onPolyEdited);
+    connect(cz_num_edit,  &QLineEdit::editingFinished, this, onPolyEdited);
+    connect(cz_den_edit,  &QLineEdit::editingFinished, this, onPolyEdited);
+    connect(solve_cz_btn, &QPushButton::clicked,       this, onPolyEdited);
+    connect(kcz_edit,     &QLineEdit::editingFinished, this, [this]() {
+        if (!updating) emitChanged();
+    });
+
+    cz_poles_card->onValuesChanged = [this]() {
+        if (updating) return;
+        updating = true;
+        p_cards_authoritative = true;
+        cz_den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(cz_poles_card->getValues(), "z")));
+        updating = false;
+        emitChanged();
+        p_cards_authoritative = false;
+    };
+    cz_zeros_card->onValuesChanged = [this]() {
+        if (updating) return;
+        updating = true;
+        p_cards_authoritative = true;
+        cz_num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(cz_zeros_card->getValues(), "z")));
+        updating = false;
+        emitChanged();
+        p_cards_authoritative = false;
+    };
+}
+
+double curKp() const { return parseNumericInput(kp_edit->text().toStdString(), 0.0); }
+double curKi() const { return parseNumericInput(ki_edit->text().toStdString(), 0.0); }
+double curKd() const { return parseNumericInput(kd_edit->text().toStdString(), 0.0); }
+
+void setPidFields(double kp_v, double ki_v, double kd_v) {
+    updating = true;
+    kp_edit->setText(QString::fromStdString(PRECISION.fmt(kp_v)));
+    ki_edit->setText(QString::fromStdString(PRECISION.fmt(ki_v)));
+    kd_edit->setText(QString::fromStdString(PRECISION.fmt(kd_v)));
+    kp_slider->setValue(static_cast<int>(std::round(std::max(0.0, kp_v) * 100.0)));
+    ki_slider->setValue(static_cast<int>(std::round(std::max(0.0, ki_v) * 100.0)));
+    kd_slider->setValue(static_cast<int>(std::round(std::max(0.0, kd_v) * 100.0)));
+    updating = false;
+    emitChanged();
+}
+
+void refreshModeButtonsStyle() {
+    QString act_ss = QString(
+        "QPushButton { background-color: %1; color: %2; border: none; border-radius: 2px; padding: 0px 8px; font-size: 10px; font-weight: bold; }"
+    ).arg(Theme::BG_KEY_NUM, Theme::TEXT_PRIMARY);
+    QString idle_ss = QString(
+        "QPushButton { background-color: transparent; color: %1; border: none; border-radius: 2px; padding: 0px 8px; font-size: 10px; font-weight: bold; }"
+        "QPushButton:hover { color: %2; }"
+    ).arg(Theme::TEXT_MUTED, Theme::TEXT_SECONDARY);
+    mode_pid_btn->setStyleSheet(active_mode == 0 ? act_ss : idle_ss);
+    mode_tf_btn->setStyleSheet(active_mode == 1 ? act_ss : idle_ss);
+}
+
+void updateFormulaPreview(const SharedSystemModel* m) {
+    if (!m || !cz_math_w) return;
+    if (!m->isControllerEnabledZ()) {
+        cz_math_w->setLatex("C(z) = 1 \\quad (\\mathrm{Bypassed})");
+        return;
+    }
+    auto [nc, dc] = m->activeControllerPolynomialsZ();
+    std::string rat_z = (dc.size() <= 1 && std::abs(dc.back().real() - 1.0) < 1e-9)
+        ? formatComplexPolyDesc(nc, "z")
+        : ("\\frac{" + formatComplexPolyDesc(nc, "z") + "}{" + formatComplexPolyDesc(dc, "z") + "}");
+    if (active_mode == 0 && !m->isCustomPoleZeroCompensatorZ()) {
+        std::string tag = (m->d_pid_method == 1) ? "\\mathrm{Tustin}" : "\\mathrm{Euler}";
+        cz_math_w->setLatex(QString::fromStdString("C_{" + tag + "}(z) = " + rat_z));
+    } else {
+        cz_math_w->setLatex(QString::fromStdString(
+            formatTransferFunctionLatex(m->cz_poles, m->cz_zeros, m->cz_gain, "z", "C")));
+    }
+}
+
+void syncToModelZ(SharedSystemModel* m) {
+    if (!m) return;
+    bound_model = m;
+    m->setControllerEnabledZ(enable_chk->isChecked());
+    m->ctrl_view_mode_z = active_mode;
+
+    if (active_mode == 0) {
+        if (!m->isCustomPoleZeroCompensatorZ()) {
+            m->d_kp = parseNumericInput(kp_edit->text().toStdString(), m->d_kp);
+            m->d_ki = parseNumericInput(ki_edit->text().toStdString(), m->d_ki);
+            m->d_kd = parseNumericInput(kd_edit->text().toStdString(), m->d_kd);
+            m->d_pid_method = rule_combo->currentIndex();
+            m->d_use_deriv_filter = deriv_filter_chk->isChecked();
+            m->d_deriv_filter_n = std::max(0.1, parseNumericInput(n_filter_edit->text().toStdString(), 20.0));
+            m->syncDiscretePidToCompensator();
+        }
+    } else {
+        m->cz_num_str = cz_num_edit->text().toStdString();
+        m->cz_den_str = cz_den_edit->text().toStdString();
+        double kc_box = parseNumericInput(kcz_edit->text().toStdString(), 1.0);
+        if (p_cards_authoritative) {
+            m->cz_poles = cz_poles_card->getValues();
+            m->cz_zeros = cz_zeros_card->getValues();
+            m->cz_gain  = kc_box;
+        } else {
+            try {
+                auto pn = parsePolynomialInput(m->cz_num_str);
+                auto pd = parsePolynomialInput(m->cz_den_str);
+                m->cz_zeros = pn.roots;
+                m->cz_poles = pd.roots;
+                double poly_ratio = (std::abs(pd.leading_gain) > 1e-14 && std::abs(pn.leading_gain) > 1e-14)
+                    ? (pn.leading_gain / pd.leading_gain)
+                    : 1.0;
+                m->cz_gain = kc_box * poly_ratio;
+                m->cz_num_str = formatPolynomialFromRoots(m->cz_zeros, "z");
+                m->cz_den_str = formatPolynomialFromRoots(m->cz_poles, "z");
+            } catch (...) {
+                m->cz_poles = cz_poles_card->getValues();
+                m->cz_zeros = cz_zeros_card->getValues();
+                m->cz_gain  = kc_box;
+            }
+        }
+        m->syncDiscreteCompensatorToPidGains();
+    }
+    loadFromModelZ(m);
+}
+
+void loadFromModelZ(const SharedSystemModel* m) {
+    if (!m) return;
+    bound_model = const_cast<SharedSystemModel*>(m);
+    updating = true;
+
+    bool en = m->isControllerEnabledZ();
+    enable_chk->setChecked(en);
+    body_w->setVisible(en);
+
+    active_mode = std::clamp(m->ctrl_view_mode_z, 0, 1);
+    view_stack->setCurrentIndex(active_mode);
+    refreshModeButtonsStyle();
+
+    bool custom_pz = m->isCustomPoleZeroCompensatorZ();
+    custom_pz_notice->setVisible(custom_pz);
+    pid_controls_w->setVisible(!custom_pz);
+
+    rule_combo->setCurrentIndex(std::clamp(m->d_pid_method, 0, 1));
+    deriv_filter_chk->setChecked(m->d_use_deriv_filter);
+    n_filter_edit->setEnabled(m->d_use_deriv_filter);
+    n_filter_edit->setText(QString::fromStdString(PRECISION.fmt(m->d_deriv_filter_n)));
+
+    kp_edit->setText(QString::fromStdString(PRECISION.fmt(m->d_kp)));
+    ki_edit->setText(QString::fromStdString(PRECISION.fmt(m->d_ki)));
+    kd_edit->setText(QString::fromStdString(PRECISION.fmt(m->d_kd)));
+
+    kp_slider->setMaximum(std::max(2500, static_cast<int>(std::ceil(m->d_kp * 125.0))));
+    kp_slider->setValue(static_cast<int>(std::round(std::max(0.0, m->d_kp) * 100.0)));
+    ki_slider->setMaximum(std::max(2500, static_cast<int>(std::ceil(m->d_ki * 125.0))));
+    ki_slider->setValue(static_cast<int>(std::round(std::max(0.0, m->d_ki) * 100.0)));
+    kd_slider->setMaximum(std::max(1000, static_cast<int>(std::ceil(m->d_kd * 125.0))));
+    kd_slider->setValue(static_cast<int>(std::round(std::max(0.0, m->d_kd) * 100.0)));
+
+    cz_poles_card->setValues(m->cz_poles);
+    cz_zeros_card->setValues(m->cz_zeros);
+    cz_num_edit->setText(QString::fromStdString(formatPolynomialFromRoots(m->cz_zeros, "z")));
+    cz_den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(m->cz_poles, "z")));
+    kcz_edit->setText(QString::fromStdString(PRECISION.fmt(m->cz_gain)));
+
+    updateFormulaPreview(m);
+    updating = false;
+}
+private:
+    void emitChanged() {
+        if (bound_model) syncToModelZ(bound_model);
+        if (onChanged) onChanged();
+    }
+};
 
 // =============================================================================
 // Spec-Driven Keep (🔒) vs. Change (🔄) Parameter Matrix Engine & Dialog

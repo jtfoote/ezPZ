@@ -9,6 +9,7 @@ public:
     QLineEdit *num_edit, *den_edit, *gain_edit;
     QLabel *poly_title_lbl, *num_lbl, *den_lbl, *gain_lbl, *poly_status_lbl;
     CompensatorConfigCard* comp_card = nullptr;
+    UnifiedDiscreteControllerCard* comp_z_card = nullptr;
     FeedbackConfigBar* fb_bar;
     MathFormulaWidget* tf_math_w;
     PoleZeroEditorCard *poles_card, *zeros_card;
@@ -139,6 +140,10 @@ public:
         comp_card = new CompensatorConfigCard();
         poly_l->addWidget(comp_card);
 
+        comp_z_card = new UnifiedDiscreteControllerCard();
+        comp_z_card->setVisible(false);
+        poly_l->addWidget(comp_z_card);
+
         fb_bar = new FeedbackConfigBar("s", "H");
         poly_l->addWidget(fb_bar);
 
@@ -171,6 +176,7 @@ public:
         include_pid_chk->setChecked(false);
         include_pid_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
         sl->addWidget(include_pid_chk);
+        include_pid_chk->setVisible(false);
 
         auto* w_grid = new QGridLayout();
         w_min_edit    = makeDarkEntry("-2", 55);
@@ -427,6 +433,12 @@ public:
             comp_card->syncToModelS(model);
             model->syncCompensatorToPidGains();
             syncPidCheckboxState();
+            evaluateCurrent(true);
+        };
+
+        comp_z_card->onChanged = [this]() {
+            if (updating_ui) return;
+            comp_z_card->syncToModelZ(model);
             evaluateCurrent(true);
         };
 
@@ -734,17 +746,7 @@ public:
     }
 
     void syncPidCheckboxState() {
-        bool is_z = (domain_combo->currentIndex() == 2);
-        if (!is_z && model->comp_enabled_s) {
-            include_pid_chk->setEnabled(false);
-            include_pid_chk->setText("Gc(s) Active in Loop (Uncheck Gc(s) to use PID)");
-        } else if (!is_z) {
-            include_pid_chk->setEnabled(true);
-            include_pid_chk->setText("Include Active Tab 2 PID Controller C(s) in Frequency Loop");
-        } else {
-            include_pid_chk->setEnabled(true);
-            include_pid_chk->setText("Include Active Tab 4 Discrete PID C(z) in Closed-Loop T(e^{jωTs})");
-        }
+        if (include_pid_chk) include_pid_chk->setVisible(false);
     }
 
     static std::string formatScaledNum(const std::vector<Complex>& roots, double k_scalar, const std::string& var) {
@@ -800,6 +802,7 @@ public:
                 gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_z_)));
                 updating_ui = false;
 
+                if (comp_z_card) comp_z_card->syncToModelZ(model);
                 if (fb_bar) fb_bar->syncToModelZ(model);
 
                 poly_status_lbl->setText(QString("✔ Solved %1 z-Poles & %2 z-Zeros (Total Kd = %3)")
@@ -841,6 +844,7 @@ public:
                 comp_card->setVisible(true);
                 comp_card->loadFromModelS(model);
             }
+            if (comp_z_card) comp_z_card->setVisible(false);
             fb_bar->domain_var = "s";
             fb_bar->unity_rb->setText("Unity (H = 1)");
             fb_bar->custom_rb->setText("Custom H(s)");
@@ -862,6 +866,10 @@ public:
             gain_edit->setText(QString::fromStdString(PRECISION.fmt(loop_k_z_)));
 
             if (comp_card) comp_card->setVisible(false);
+            if (comp_z_card) {
+                comp_z_card->setVisible(true);
+                comp_z_card->loadFromModelZ(model);
+            }
             fb_bar->domain_var = "z";
             fb_bar->unity_rb->setText("Unity (H_fb = 1)");
             fb_bar->custom_rb->setText("Custom H_fb(z)");
@@ -889,9 +897,9 @@ public:
         double cw = std::max(1e-8, parseNumericInput(cursor_w_edit->text().toStdString(), 1.0));
 
         if (m_idx != 2) {
-            tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexS(model, pid_on)));
+            tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexS(model, true)));
         } else {
-            tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexZ(model)));
+            tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexZ(model, true)));
         }
 
         auto res = FrequencyDomainEngine::evaluate(model, m_idx, pid_on, wmin_e, wmax_e, cw);

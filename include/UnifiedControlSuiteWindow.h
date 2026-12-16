@@ -190,9 +190,8 @@ public:
             switchTab(1);
         });
         pid_tab = new PIDTimeResponseTab(&model);
-        zp_tab  = new ZPlaneFilterTab(&model, [this](double kd_val) {
-            model.filter_gain = kd_val;
-            dsim_tab->loadFromModel();
+        zp_tab = new ZPlaneFilterTab(&model, [this](double) {
+            refreshAllTabs();
             switchTab(3);
         });
         dsim_tab  = new DiscreteTimeResponseTab(&model);
@@ -472,6 +471,10 @@ public:
         }
         if (rl_tab && rl_tab->chk_ghost_rl) {
             settings.setValue("rl/ghost_rl", rl_tab->chk_ghost_rl->isChecked());
+        }
+
+        if (zp_tab && zp_tab->comp_z_card) {
+            zp_tab->comp_z_card->syncToModelZ(&model);
         }
         model.saveToSettings(settings);
 
