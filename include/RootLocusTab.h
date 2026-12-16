@@ -64,36 +64,51 @@ public:
 
         auto* left_w = new QWidget();
         auto* left_v = new QVBoxLayout(left_w);
-        left_v->setContentsMargins(0, 0, 6, 0);
-        left_v->setSpacing(6);
+        left_v->setContentsMargins(0, 0, 0, 0);
+        left_v->setSpacing(0);
 
-        // 1. Num(s) / Den(s) Polynomial Auto-Solver Card
+        const QString neutral_chk_ss = QString(
+            "QCheckBox { color: %1; font-weight: bold; font-size: 10px; border: none; }"
+        ).arg(Theme::TEXT_SECONDARY);
+
+        // 1. Plant G(s) Polynomial & Pole-Zero Section
         auto* poly_card = makeCard();
         auto* poly_l = new QVBoxLayout(poly_card);
         poly_l->setContentsMargins(10, 8, 10, 8);
+        poly_l->setSpacing(5);
+
         auto* poly_hdr = new QHBoxLayout();
-        auto* title_l = new QLabel("Plant  G(s) = Num(s) / Den(s)");
-        title_l->setStyleSheet(QString("color: %1; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
-        auto* solve_btn = makeActionBtn("Solve", Theme::ACCENT_PID);
+        auto* title_l = makeSectionHeader("Plant  G(s) = Num(s) / Den(s)");
+        auto* solve_btn = makeActionBtn("Solve", Theme::TEXT_PRIMARY);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         poly_hdr->addWidget(title_l, 1); poly_hdr->addWidget(solve_btn);
         poly_l->addLayout(poly_hdr);
 
-        auto* pgrid = new QGridLayout();
-        auto* nl = new QLabel("Num(s):"); nl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
-        num_edit = makeDarkEntry(QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s")));
-        auto* dl = new QLabel("Den(s):"); dl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border: none;").arg(Theme::ACCENT_POLE));
-        den_edit = makeDarkEntry(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
-        pgrid->addWidget(nl, 0, 0); pgrid->addWidget(num_edit, 0, 1);
-        pgrid->addWidget(dl, 0, 2); pgrid->addWidget(den_edit, 0, 3);
-        poly_l->addLayout(pgrid);
+        auto* pflow = new FlowLayout(nullptr, 0, 8, 4);
+        auto makePolyPair = [&](const QString& lbl_txt, QLineEdit*& ed, const QString& init_val) {
+            auto* w = new QWidget();
+            w->setMinimumWidth(155);
+            auto* hl = new QHBoxLayout(w);
+            hl->setContentsMargins(0, 0, 0, 0);
+            hl->setSpacing(5);
+            auto* l = new QLabel(lbl_txt);
+            l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
+            ed = makeDarkEntry(init_val, 80);
+            hl->addWidget(l);
+            hl->addWidget(ed, 1);
+            return w;
+        };
+        pflow->addWidget(makePolyPair("Num(s):", num_edit, QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s"))));
+        pflow->addWidget(makePolyPair("Den(s):", den_edit, QString::fromStdString(formatPolynomialFromRoots(model->poles, "s"))));
+        poly_l->addLayout(pflow);
 
-        poly_status_lbl = new QLabel("Enter s-polynomials (e.g. s^2+2s+2 or (s+1)(s+3)) and press Enter / Solve");
-        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
-        poly_status_lbl->setWordWrap(true); // prevents forcing card width
+        poly_status_lbl = new QLabel("");
+        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
+        poly_status_lbl->setWordWrap(true);
+        poly_status_lbl->setVisible(false);
         poly_l->addWidget(poly_status_lbl);
 
-        // Editable G(s) Poles (×) & G(s) Zeros (○) Tables directly under G(s) Num/Den
+        // Editable G(s) Poles (×) & G(s) Zeros (○) Tables
         auto* pz_row = new QHBoxLayout();
         pz_row->setContentsMargins(0, 2, 0, 2);
         pz_row->setSpacing(6);
@@ -106,7 +121,7 @@ public:
         pz_row->addWidget(zeros_card, 1);
         poly_l->addLayout(pz_row);
 
-        // Feedback Path H(s) (with its own collapsible H(s) Poles & Zeros tables)
+        // Feedback Path H(s)
         fb_bar = new FeedbackConfigBar("s", "H");
         poly_l->addWidget(fb_bar);
         fb_bar->onChanged = [this]() {
@@ -115,12 +130,12 @@ public:
             evaluateCurrent(true);
         };
 
-        // Combined LaTeX Transfer Function Display at the bottom of the card
+        // Combined LaTeX Transfer Function Display
         tf_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
         poly_l->addWidget(tf_math_w);
         left_v->addWidget(poly_card);
 
-        // 2. Controller / Compensator Gc(s) Block (Poles, Zeros, Gain Kc & Enable Toggle)
+        // 2. Controller / Compensator C(s) Section
         comp_card = new UnifiedControllerCard();
         left_v->addWidget(comp_card);
         comp_card->onChanged = [this]() {
@@ -134,25 +149,34 @@ public:
             evaluateCurrent(true);
         };
 
-        // 3B. s-Plane Design Specs (Ts, Tp, zeta) & Live Gain K Pole Explorer Card
+        // 3. s-Plane Spec Lines & Gain Explorer Section
         auto* spec_card = makeCard();
         auto* spec_l = new QVBoxLayout(spec_card);
-        spec_l->setContentsMargins(10, 6, 10, 6);
-        spec_l->setSpacing(4);
+        spec_l->setContentsMargins(10, 8, 10, 8);
+        spec_l->setSpacing(5);
 
-        auto* spec_title = new QLabel("s-Plane Spec Lines (Ts, Tp, ζ) & Live Gain K Explorer");
-        spec_title->setStyleSheet(QString("color: %1; font-weight: bold; border: none;").arg(Theme::ACCENT_ASYMP));
+        auto* spec_title = makeSectionHeader("Spec Lines & Gain Explorer");
         spec_l->addWidget(spec_title);
 
         auto* sp_grid = new QGridLayout();
+        sp_grid->setHorizontalSpacing(6);
+        auto makeSpecChkStyle = [](const QString& active_col) {
+            return QString(
+                "QCheckBox { color: %1; font-weight: bold; font-size: 10px; border: none; }"
+                "QCheckBox:checked { color: %2; }"
+            ).arg(Theme::TEXT_PRIMARY, active_col);
+        };
+
         chk_ts_spec   = new QCheckBox("Ts (s):");
-        chk_ts_spec->setStyleSheet("color: #38bdf8; font-weight: bold; font-size: 10px;");
+        chk_ts_spec->setStyleSheet(makeSpecChkStyle(Theme::ACCENT_ZERO));
         edit_ts_spec  = makeDarkEntry("2.0", 48);
+
         chk_tp_spec   = new QCheckBox("Tp (s):");
-        chk_tp_spec->setStyleSheet("color: #f472b6; font-weight: bold; font-size: 10px;");
+        chk_tp_spec->setStyleSheet(makeSpecChkStyle(Theme::ACCENT_IMAG));
         edit_tp_spec  = makeDarkEntry("1.0", 48);
+
         chk_zeta_spec = new QCheckBox("ζ / %OS:");
-        chk_zeta_spec->setStyleSheet("color: #facc15; font-weight: bold; font-size: 10px;");
+        chk_zeta_spec->setStyleSheet(makeSpecChkStyle(Theme::ACCENT_ARROW));
         edit_zeta_spec = makeDarkEntry("0.707", 48);
         edit_zeta_spec->setToolTip("Enter damping ratio ζ (0..1) OR percent overshoot ending with % (e.g. 25%)");
 
@@ -162,24 +186,24 @@ public:
         spec_l->addLayout(sp_grid);
 
         auto* mode_row = new QHBoxLayout();
-        auto* mode_lbl = new QLabel("Sweep Parameter:");
-        mode_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+        auto* mode_lbl = new QLabel("Sweep:");
+        mode_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         locus_param_combo = new QComboBox();
         locus_param_combo->addItems({
             "Vary Loop Gain K  (Standard Root Locus)",
             "Vary Pole Location s = -a  (Fixed Gain K₀)"
         });
-        locus_param_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
-                                         .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        locus_param_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 4px; font-weight: bold; font-size: 10px;")
+                                         .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
 
         lbl_vary_pole = new QLabel("Pole:");
-        lbl_vary_pole->setStyleSheet("color: #f472b6; font-size: 10px; font-weight: bold; border:none;");
+        lbl_vary_pole->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         vary_pole_combo = new QComboBox();
-        vary_pole_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-family: Monospace; font-size: 10px;")
-                                       .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        vary_pole_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 4px; font-family: Monospace; font-size: 10px;")
+                                       .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
 
-        lbl_fixed_k0 = new QLabel("Fixed K₀:");
-        lbl_fixed_k0->setStyleSheet("color: #38bdf8; font-size: 10px; font-weight: bold; border:none;");
+        lbl_fixed_k0 = new QLabel("K₀:");
+        lbl_fixed_k0->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         edit_fixed_k0 = makeDarkEntry("10.0", 48);
 
         lbl_vary_pole->setVisible(false);
@@ -196,38 +220,44 @@ public:
         spec_l->addLayout(mode_row);
 
         auto* k_row = new QHBoxLayout();
-        chk_live_k = new QCheckBox("Vary Gain K (×/○ CL):");
-        chk_live_k->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px;").arg(Theme::ACCENT_PID));
-        edit_live_k = makeDarkEntry("1.0", 50);
+        chk_live_k = new QCheckBox("Vary Gain K (CL):");
+        chk_live_k->setStyleSheet(neutral_chk_ss);
+        edit_live_k = makeDarkEntry("1.0", 54);
+        edit_live_k->setFixedWidth(64);
+        k_row->addWidget(chk_live_k);
+        k_row->addWidget(edit_live_k);
+        k_row->addStretch(1);
+        spec_l->addLayout(k_row);
+
+        auto* k_slider_row = new QHBoxLayout();
         slider_live_k = new QSlider(Qt::Horizontal);
         slider_live_k->setRange(0, 1000);
         slider_live_k->setValue(100);
         auto* max_k_lbl = new QLabel("Max K:");
-        max_k_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+        max_k_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         edit_max_k = makeDarkEntry(QString::number(model->max_k_slider, 'g', 4), 48);
+        edit_max_k->setFixedWidth(56);
 
-        k_row->addWidget(chk_live_k);
-        k_row->addWidget(edit_live_k);
-        k_row->addWidget(slider_live_k, 1);
-        k_row->addWidget(max_k_lbl);
-        k_row->addWidget(edit_max_k);
-        spec_l->addLayout(k_row);
+        k_slider_row->addWidget(slider_live_k, 1);
+        k_slider_row->addWidget(max_k_lbl);
+        k_slider_row->addWidget(edit_max_k);
+        spec_l->addLayout(k_slider_row);
 
         auto* d_row = new QHBoxLayout();
         chk_2nd_order = new QCheckBox("2nd-Ord Check");
         chk_2nd_order->setChecked(false);
-        chk_2nd_order->setToolTip("Toggle 2nd-Order Dominance Overlay (σd Boundary, Dominant Pair Rings, & Dipoles)");
-        chk_2nd_order->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px;").arg(Theme::ACCENT_ASYMP));
-        auto* rl_params_btn = makeActionBtn("Design Parameters...", Theme::ACCENT_ZERO);
-        comp_card->setSynthesizerCallback([rl_params_btn]() {rl_params_btn->click();});
+        chk_2nd_order->setToolTip("Toggle 2nd-Order Dominance Overlay (-5σd Boundary, Dominant Pair Rings, & Dipoles)");
+        chk_2nd_order->setStyleSheet(neutral_chk_ss);
+        auto* rl_params_btn = makeActionBtn("Design Parameters", Theme::TEXT_PRIMARY);
         d_row->addWidget(chk_2nd_order);
         d_row->addWidget(rl_params_btn);
         d_row->addStretch();
         spec_l->addLayout(d_row);
 
-        live_k_poles_lbl = new QLabel("Enable Ts, Tp, ζ to view RL intersections (K, ωn) or click Design Parameters.");
-        live_k_poles_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-size: 10px; border: none;");
+        live_k_poles_lbl = new QLabel("");
+        live_k_poles_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
         live_k_poles_lbl->setWordWrap(true);
+        live_k_poles_lbl->setVisible(false);
         spec_l->addWidget(live_k_poles_lbl);
 
         second_order_lbl = new QLabel("");
@@ -237,25 +267,26 @@ public:
 
         left_v->addWidget(spec_card);
 
-        // 3. Test Point s & Cartesian / Polar Switcher Card
+        // 4. Test Point s & Cartesian / Polar Switcher Section
         auto* tp_card = makeCard();
         auto* tp_l = new QVBoxLayout(tp_card);
         tp_l->setContentsMargins(10, 8, 10, 8);
+        tp_l->setSpacing(5);
+
         auto* tp_hdr = new QHBoxLayout();
-        auto* tp_title = new QLabel("Test Point  s  & Tolerance");
-        tp_title->setStyleSheet(QString("color: %1; font-weight: bold; border: none;").arg(Theme::ACCENT_PID));
+        auto* tp_title = makeSectionHeader("Test Point  s");
         cart_radio  = new QRadioButton("Cartesian"); cart_radio->setChecked(true);
         polar_radio = new QRadioButton("Polar");
         for (auto* rb : {cart_radio, polar_radio}) {
-            rb->setStyleSheet(QString("QRadioButton { color: %1; font-weight: bold; font-size: 11px; border: none; }").arg(Theme::TEXT_PRIMARY));
+            rb->setStyleSheet(QString("QRadioButton { color: %1; font-weight: bold; font-size: 10px; border: none; }").arg(Theme::TEXT_SECONDARY));
         }
         tp_hdr->addWidget(tp_title); tp_hdr->addStretch(); tp_hdr->addWidget(cart_radio); tp_hdr->addWidget(polar_radio);
         tp_l->addLayout(tp_hdr);
 
         auto* tp_grid = new QGridLayout();
-        tp_lbl1 = new QLabel("Real (σ)"); tp_lbl1->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        tp_lbl2 = new QLabel("Imag (jω)"); tp_lbl2->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        auto* l_tl = new QLabel("Tol (±°)"); l_tl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+        tp_lbl1 = new QLabel("Real (σ)");   tp_lbl1->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        tp_lbl2 = new QLabel("Imag (jω)");  tp_lbl2->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        auto* l_tl = new QLabel("Tol (±°)"); l_tl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         tp_v1_edit = makeDarkEntry(QString::number(model->test_point.real()));
         tp_v2_edit = makeDarkEntry(QString::number(model->test_point.imag()));
         tol_edit   = makeDarkEntry(QString::number(model->rl_tol_deg), 60);
@@ -265,14 +296,15 @@ public:
         tp_l->addLayout(tp_grid);
         left_v->addWidget(tp_card);
 
-        // 4. Evaluation Results Card (Turns Orange when OFF Root Locus!)
+        // 5. Evaluation Results Section
         auto* res_card = makeCard();
         auto* res_l = new QVBoxLayout(res_card);
         res_l->setContentsMargins(10, 8, 10, 8);
+        res_l->setSpacing(6);
+
         auto* res_hdr = new QHBoxLayout();
-        auto* res_title = new QLabel("Evaluation Results");
-        res_title->setStyleSheet(QString("color: %1; font-weight: bold; border: none;").arg(Theme::TEXT_PRIMARY));
-        auto* send_btn = makeActionBtn("Send Gain to Sim", Theme::ACCENT_PID);
+        auto* res_title = makeSectionHeader("Evaluation");
+        auto* send_btn = makeActionBtn("Send Gain to Sim", Theme::TEXT_PRIMARY);
         send_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         res_hdr->addWidget(res_title); res_hdr->addStretch(); res_hdr->addWidget(send_btn);
         res_l->addLayout(res_hdr);
@@ -283,30 +315,32 @@ public:
         b_l->setContentsMargins(10, 6, 10, 6);
         b_l->setSpacing(2);
         auto* b_top = new QHBoxLayout();
-        banner_title = new QLabel("✔ ON ROOT LOCUS");
+        banner_title = new QLabel("ON ROOT LOCUS");
         banner_right = new QLabel("Δθ = 0.00°");
         b_top->addWidget(banner_title); b_top->addStretch(); b_top->addWidget(banner_right);
         banner_sub = new QLabel("Satisfies ∠G(s) = ±180°(2k+1)");
         banner_sub->setWordWrap(true);
-        banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::BANNER_OK_FG));
         b_l->addLayout(b_top);
         b_l->addWidget(banner_sub);
         res_l->addWidget(rl_banner);
 
         auto* m_grid = new QHBoxLayout();
+        m_grid->setSpacing(8);
         auto makeMetric = [&](const QString& lbl, QLabel*& out_lbl, QLabel** out_title = nullptr) {
-            auto* box = makeCard();
-            box->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 4px; padding: 5px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            auto* box = new QFrame();
+            box->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; border-radius: 0px; }")
+                               .arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
             auto* vl = new QVBoxLayout(box);
-            vl->setContentsMargins(6, 4, 6, 4);
+            vl->setContentsMargins(2, 5, 2, 2);
+            vl->setSpacing(2);
             auto* t = new QLabel(lbl);
-            t->setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: bold; border:none;");
+            t->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
             if (out_title) *out_title = t;
             out_lbl = new QLabel("—");
-            out_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+            out_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border: none;").arg(Theme::TEXT_PRIMARY));
             vl->addWidget(t);
             vl->addWidget(out_lbl);
-            m_grid->addWidget(box);
+            m_grid->addWidget(box, 1);
         };
         makeMetric("NET ANGLE (deg)", val_angle);
         makeMetric("MAGNITUDE |G(s)|", val_mag);
@@ -315,31 +349,49 @@ public:
         left_v->addWidget(res_card);
         left_v->addStretch();
 
-        // Right Plot Canvas
-        auto* right_card = makeCard();
-        auto* right_l = new QVBoxLayout(right_card);
+        // Right Plot Panel (Flush Header Strip + Full-Bleed Canvas)
+        auto* right_pane = new QWidget();
+        auto* right_l = new QVBoxLayout(right_pane);
+        right_l->setContentsMargins(0, 0, 0, 0);
+        right_l->setSpacing(0);
+
+        auto* plot_hdr_bar = new QFrame();
+        plot_hdr_bar->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; border-radius: 0px; }"
+        ).arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
+        auto* plot_hdr_v = new QVBoxLayout(plot_hdr_bar);
+        plot_hdr_v->setContentsMargins(10, 6, 10, 6);
+        plot_hdr_v->setSpacing(4);
 
         auto* plot_top_row = new QHBoxLayout();
         plot_top_row->setContentsMargins(0, 0, 0, 0);
         auto* plot_title = new QLabel("Complex s-Plane Root Locus");
-        plot_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border: none;").arg(Theme::TEXT_PRIMARY));
+        plot_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border: none;").arg(Theme::TEXT_PRIMARY));
         auto* fit_btn = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
         fit_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        auto* toggle_panel_btn = makeActionBtn("«", Theme::TEXT_SECONDARY, Theme::BG_PANEL);
+        toggle_panel_btn->setFixedWidth(26);
+        toggle_panel_btn->setToolTip("Hide / Show Inspector Panel (Ctrl+B)");
+        plot_top_row->addWidget(toggle_panel_btn);
         plot_top_row->addWidget(plot_title);
         plot_top_row->addStretch();
         plot_top_row->addWidget(fit_btn);
-        right_l->addLayout(plot_top_row);
+        plot_hdr_v->addLayout(plot_top_row);
 
-        auto* chk_rl  = new QCheckBox("Root Locus");   chk_rl->setChecked(true);  chk_rl->setStyleSheet("color: #a855f7; font-weight: bold;");
-        auto* chk_as  = new QCheckBox("Asymptotes");   chk_as->setChecked(true);  chk_as->setStyleSheet("color: #22d3ee; font-weight: bold;");
-        auto* chk_brk = new QCheckBox("Breakaway");    chk_brk->setChecked(true); chk_brk->setStyleSheet("color: #fb923c; font-weight: bold;");
-        auto* chk_jw  = new QCheckBox("jω Crossings"); chk_jw->setChecked(true);  chk_jw->setStyleSheet("color: #38bdf8; font-weight: bold;");
-        auto* chk_dep = new QCheckBox("Dep/Arr ∠");    chk_dep->setChecked(true); chk_dep->setStyleSheet("color: #f472b6; font-weight: bold;");
-        chk_tp_show   = new QCheckBox("Test Point");   chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet("color: #facc15; font-weight: bold;");
-        chk_ghost_rl  = new QCheckBox("Ghost RL");     chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet("color: #94a3b8; font-weight: bold;");
-        chk_ghost_rl->setToolTip("Pin current Root Locus as a dashed uncompensated reference curve, or compare before/after compensation.");
+        const QString overlay_chk_ss = QString(
+            "QCheckBox { color: %1; font-weight: bold; font-size: 11px; border: none; }"
+        ).arg(Theme::TEXT_SECONDARY);
 
-        auto* chk_flow = new FlowLayout(nullptr, 0, 10, 4);
+        auto* chk_rl  = new QCheckBox("Root Locus");   chk_rl->setChecked(true);  chk_rl->setStyleSheet(overlay_chk_ss);
+        auto* chk_as  = new QCheckBox("Asymptotes");   chk_as->setChecked(true);  chk_as->setStyleSheet(overlay_chk_ss);
+        auto* chk_brk = new QCheckBox("Breakaway");    chk_brk->setChecked(true); chk_brk->setStyleSheet(overlay_chk_ss);
+        auto* chk_jw  = new QCheckBox("jω Crossings"); chk_jw->setChecked(true);  chk_jw->setStyleSheet(overlay_chk_ss);
+        auto* chk_dep = new QCheckBox("Dep/Arr ∠");    chk_dep->setChecked(true); chk_dep->setStyleSheet(overlay_chk_ss);
+        chk_tp_show   = new QCheckBox("Test Point");   chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet(overlay_chk_ss);
+        chk_ghost_rl  = new QCheckBox("Ghost RL");     chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet(overlay_chk_ss);
+        chk_ghost_rl->setToolTip("Overlay the uncompensated G(s)H(s) locus as a dashed reference curve.");
+
+        auto* chk_flow = new FlowLayout(nullptr, 0, 12, 4);
         chk_flow->addWidget(chk_ghost_rl);
         chk_flow->addWidget(chk_rl);
         chk_flow->addWidget(chk_as);
@@ -347,14 +399,24 @@ public:
         chk_flow->addWidget(chk_jw);
         chk_flow->addWidget(chk_dep);
         chk_flow->addWidget(chk_tp_show);
-        right_l->addLayout(chk_flow);
+        plot_hdr_v->addLayout(chk_flow);
+        right_l->addWidget(plot_hdr_bar);
 
         canvas = new ComplexPlaneCanvas(false);
         attachSvgExportMenu(canvas, "s_plane_root_locus.svg");
         attachCanvasZoomShortcuts(this, canvas);
         right_l->addWidget(canvas, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
+        auto* left_scroll = wrapInLeftScroll(left_w, 220);
+        configureMainSplitter(splitter, left_scroll, right_pane);
+        auto toggleInspector = [left_scroll, toggle_panel_btn]() {
+            bool show = !left_scroll->isVisible();
+            left_scroll->setVisible(show);
+            toggle_panel_btn->setText(show ? "«" : "»");
+        };
+        connect(toggle_panel_btn, &QPushButton::clicked, this, toggleInspector);
+        auto* sc_panel = new QShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier, Qt::Key_B)), this);
+        connect(sc_panel, &QShortcut::activated, this, toggleInspector);
 
         // Connections
         connect(solve_btn, &QPushButton::clicked, this, &RootLocusTab::applyPolyNumDen);
@@ -424,11 +486,9 @@ public:
                     ? std::max(0.0, parseNumericInput(edit_fixed_k0->text().toStdString(), 10.0))
                     : 10.0;
 
-                // Update the selected real open-loop pole to s = -a (where a = last_gain)
                 model->poles[vary_idx] = Complex(-last_gain, 0.0);
                 model->plant_gain = fixed_k0;
 
-                // Refresh UI widgets in RootLocusTab to reflect the updated pole
                 updating_ui = true;
                 poles_card->setValues(model->poles);
                 den_edit->setText(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
@@ -436,7 +496,6 @@ public:
                 updating_ui = false;
                 evaluateCurrent(true);
 
-                // Send fixed_k0 to PID Simulator and sync tabs
                 if (onSendGainToPid) onSendGainToPid(fixed_k0);
             } else {
                 if (locus_param_combo && locus_param_combo->currentIndex() == 1 && vary_idx < 0) return;
@@ -469,9 +528,31 @@ public:
         connect(chk_zeta_spec, &QCheckBox::toggled, this, updateSpecsAndK);
         connect(chk_live_k,    &QCheckBox::toggled, this, updateSpecsAndK);
 
-        connect(edit_ts_spec,   &QLineEdit::textEdited, this, updateSpecsAndK);
-        connect(edit_tp_spec,   &QLineEdit::textEdited, this, updateSpecsAndK);
-        connect(edit_zeta_spec, &QLineEdit::textEdited, this, updateSpecsAndK);
+        // Auto-check Ts, Tp, and ζ/%OS when the user edits their value
+        connect(edit_ts_spec, &QLineEdit::textEdited, this, [this]() {
+            if (updating_ui) return;
+            if (!chk_ts_spec->isChecked()) {
+                QSignalBlocker blk(chk_ts_spec);
+                chk_ts_spec->setChecked(true);
+            }
+            evaluateCurrent(false);
+        });
+        connect(edit_tp_spec, &QLineEdit::textEdited, this, [this]() {
+            if (updating_ui) return;
+            if (!chk_tp_spec->isChecked()) {
+                QSignalBlocker blk(chk_tp_spec);
+                chk_tp_spec->setChecked(true);
+            }
+            evaluateCurrent(false);
+        });
+        connect(edit_zeta_spec, &QLineEdit::textEdited, this, [this]() {
+            if (updating_ui) return;
+            if (!chk_zeta_spec->isChecked()) {
+                QSignalBlocker blk(chk_zeta_spec);
+                chk_zeta_spec->setChecked(true);
+            }
+            evaluateCurrent(false);
+        });
 
         connect(edit_max_k, &QLineEdit::editingFinished, this, [this]() {
             model->max_k_slider = std::max(1.0, parseNumericInput(edit_max_k->text().toStdString(), 100.0));
@@ -520,8 +601,8 @@ public:
             vary_pole_combo->setVisible(pole_mode);
             lbl_fixed_k0->setVisible(pole_mode);
             edit_fixed_k0->setVisible(pole_mode);
-            chk_live_k->setText(pole_mode ? "Vary Pole a (×/○ CL):" : "Vary Gain K (×/○ CL):");
-            if (gain_title_lbl) gain_title_lbl->setText(pole_mode ? "POLE PARAM a (s = -a)" : "REQUIRED GAIN K");
+            chk_live_k->setText(pole_mode ? "Vary Pole a (CL):" : "Vary Gain K (CL):");
+            if (gain_title_lbl) gain_title_lbl->setText(pole_mode ? "POLE PARAM a (s = -a)" : "GAIN K = 1/|G(s)|");
             refreshVaryPoleCombo();
             evaluateCurrent(false);
         });
@@ -543,7 +624,6 @@ public:
             model->ctrl_view_mode_s = 0;
             model->syncPidGainsToCompensator();
             if (comp_card) comp_card->loadFromModelS(model);
-            // Overlay designed specs on the s-plane canvas
             edit_zeta_spec->setText(QString::fromStdString(PRECISION.fmt(ans.solved.at("zeta"))));
             chk_zeta_spec->setChecked(true);
             if (std::isfinite(ans.solved.at("ts"))) {
@@ -559,7 +639,7 @@ public:
             evaluateCurrent(true);
         };
 
-        connect(rl_params_btn, &QPushButton::clicked, this, [this, applyRlDesign]() {
+        auto openDesignDlg = [this, applyRlDesign](int start_page) {
             rl_input_map["kp"] = model->kp;
             rl_input_map["kd"] = model->kd;
             rl_input_map["ki"] = model->ki;
@@ -569,7 +649,6 @@ public:
                     edit_max_k->setText(QString::number(new_max_k, 'g', 5));
                 },
                 this,
-                // 1. On Apply Lead/Lag/PD/PI Compensator -> Populate Gc(s) Controller Card (G(s) stays untouched!)
                 [this](const RootLocusCompensatorResult& comp) {
                     model->comp_enabled_s = true;
                     model->c_zeros.clear();
@@ -583,7 +662,7 @@ public:
                     model->c_den_str = formatPolynomialFromRoots(model->c_poles, "s");
                     model->setControllerEnabledS(true);
                     model->ctrl_view_mode_s = 1;
-                    model->syncCompensatorToPidGains(); // <-- Syncs Kp, Ki, Kd to Time Domain tab!
+                    model->syncCompensatorToPidGains();
                     model->test_point = comp.s_target;
 
                     updating_ui = true;
@@ -602,7 +681,6 @@ public:
 
                     evaluateCurrent(true);
                 },
-                // 2. On Disable / Reset Compensator Gc(s):
                 [this]() {
                     model->comp_enabled_s = false;
                     model->setControllerEnabledS(false);
@@ -612,14 +690,21 @@ public:
                     updating_ui = false;
                     evaluateCurrent(true);
                 },
-                // 3. On Load Identified Plant G(s) from Plot:
                 [this]() {
                     loadFromModel();
                     evaluateCurrent(true);
                 }
             );
             dlg->setAttribute(Qt::WA_DeleteOnClose);
+            dlg->switchSubPage(start_page);
             dlg->show();
+        };
+
+        connect(rl_params_btn, &QPushButton::clicked, this, [openDesignDlg]() {
+            openDesignDlg(1); // Page 1: Keep/Change Design Parameters
+        });
+        comp_card->setSynthesizerCallback([openDesignDlg]() {
+            openDesignDlg(2); // Page 2: Root Locus Compensator Synthesizer
         });
 
         loadFromModel();
@@ -656,7 +741,7 @@ public:
         vary_pole_combo->clear();
         int restore_combo_idx = 0;
         for (size_t i = 0; i < model->poles.size(); ++i) {
-            if (std::abs(model->poles[i].imag()) <= 1e-5) { // Only physically realizable real poles!
+            if (std::abs(model->poles[i].imag()) <= 1e-5) {
                 if (static_cast<int>(i) == prev_data) restore_combo_idx = vary_pole_combo->count();
                 vary_pole_combo->addItem(
                     QString("p%1 = %2").arg(i + 1).arg(QString::fromStdString(PRECISION.fmt(model->poles[i].real()))),
@@ -686,21 +771,21 @@ public:
             poles_card->setValues(model->poles);
             zeros_card->setValues(model->zeros);
             if (model->zeros.size() > model->poles.size()) {
-                poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-                poly_status_lbl->setText(QString("⚠ Improper G(s): deg(Num)=%1 > deg(Den)=%2 (Non-causal)")
+                poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_WARN_FG));
+                poly_status_lbl->setText(QString("Improper G(s): deg(Num)=%1 > deg(Den)=%2 (Non-causal)")
                     .arg(model->zeros.size()).arg(model->poles.size()));
+                poly_status_lbl->setVisible(true);
             } else {
-                poly_status_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
-                poly_status_lbl->setText(QString("✔ Auto-filled %1 Poles & %2 Zeros (K = %3)")
-                    .arg(model->poles.size()).arg(model->zeros.size())
-                    .arg(QString::fromStdString(PRECISION.fmt(model->plant_gain))));
+                poly_status_lbl->clear();
+                poly_status_lbl->setVisible(false);
             }
             refreshVaryPoleCombo();
             if (fb_bar) fb_bar->syncToModelS(model);
             evaluateCurrent(true);
         } catch (const std::exception& e) {
-            poly_status_lbl->setStyleSheet("color: #ef4444; font-size: 10px; font-weight: bold; border:none;");
-            poly_status_lbl->setText(QString("⚠ Polynomial error: %1").arg(e.what()));
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_ERR_FG));
+            poly_status_lbl->setText(QString("Polynomial error: %1").arg(e.what()));
+            poly_status_lbl->setVisible(true);
         }
     }
 
@@ -746,7 +831,6 @@ public:
         model->test_point = tp;
         model->rl_tol_deg = tol;
 
-        // Combine G(s) and H(s) poles/zeros + intrinsic numerator/denominator gain Kg * Kh
         auto raw_loop_poles = model->effectiveLoopPolesS();
         auto raw_loop_zeros = model->effectiveLoopZerosS();
         double raw_loop_gain = (std::abs(model->plant_gain) > 1e-15) ? model->plant_gain : 1.0;
@@ -754,30 +838,31 @@ public:
             raw_loop_gain *= (std::abs(model->h_gain) > 1e-15) ? model->h_gain : 1.0;
         }
 
-        // ---> IMPROPER CHECK (WITH AUTOMATIC CLEAR WHEN PROPER AGAIN) <---
-        if (model->zeros.size() > model->poles.size()) {
-            poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-            poly_status_lbl->setText(QString("⚠ Improper G(s): deg(Num)=%1 > deg(Den)=%2 (Non-causal in time domain)")
-                .arg(model->zeros.size()).arg(model->poles.size()));
-        } else if (raw_loop_zeros.size() > raw_loop_poles.size()) {
-            poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-            poly_status_lbl->setText(QString("⚠ Improper Loop G(s)H(s): deg(Num)=%1 > deg(Den)=%2")
-                .arg(raw_loop_zeros.size()).arg(raw_loop_poles.size()));
-        } else if (poly_status_lbl->text().startsWith("⚠ Improper")) {
-            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
-            poly_status_lbl->setText(QString("✔ Active: %1 Poles & %2 Zeros (K = %3)")
-                .arg(model->poles.size()).arg(model->zeros.size())
-                .arg(QString::fromStdString(PRECISION.fmt(model->plant_gain))));
-        }
-
         int vary_idx = (vary_pole_combo && vary_pole_combo->currentData().isValid())
             ? vary_pole_combo->currentData().toInt() : -1;
         bool is_pole_sweep = (locus_param_combo && locus_param_combo->currentIndex() == 1 &&
                               vary_idx >= 0 && vary_idx < static_cast<int>(raw_loop_poles.size()));
-        if (locus_param_combo && locus_param_combo->currentIndex() == 1 && vary_idx < 0) {
-            poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-            poly_status_lbl->setText("⚠ Vary Pole s = -a requires at least one real pole in G(s). Showing standard K locus.");
+
+        // Show poly_status_lbl only for active warnings (improper TF or missing real pole)
+        if (model->zeros.size() > model->poles.size()) {
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_WARN_FG));
+            poly_status_lbl->setText(QString("Improper G(s): deg(Num)=%1 > deg(Den)=%2 (Non-causal)")
+                .arg(model->zeros.size()).arg(model->poles.size()));
+            poly_status_lbl->setVisible(true);
+        } else if (raw_loop_zeros.size() > raw_loop_poles.size()) {
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_WARN_FG));
+            poly_status_lbl->setText(QString("Improper Loop G(s)H(s): deg(Num)=%1 > deg(Den)=%2")
+                .arg(raw_loop_zeros.size()).arg(raw_loop_poles.size()));
+            poly_status_lbl->setVisible(true);
+        } else if (locus_param_combo && locus_param_combo->currentIndex() == 1 && vary_idx < 0) {
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_WARN_FG));
+            poly_status_lbl->setText("Vary Pole s = -a requires at least one real pole in G(s). Showing standard K locus.");
+            poly_status_lbl->setVisible(true);
+        } else if (!poly_status_lbl->text().startsWith("Polynomial error:")) {
+            poly_status_lbl->clear();
+            poly_status_lbl->setVisible(false);
         }
+
         double fixed_k0 = edit_fixed_k0 ? std::max(0.0, parseNumericInput(edit_fixed_k0->text().toStdString(), 10.0)) : 10.0;
 
         std::vector<Complex> loop_poles = raw_loop_poles;
@@ -788,7 +873,7 @@ public:
             auto eq = buildPoleSweepSystem(raw_loop_poles, raw_loop_zeros, vary_idx, fixed_k0 * raw_loop_gain);
             loop_poles = eq.eq_poles;
             loop_zeros = eq.eq_zeros;
-            eval_gain  = 1.0; // Swept parameter 'a' multiplies monic D_rem(s) directly
+            eval_gain  = 1.0;
         }
 
         std::string gs_ltx = fb_bar ? fb_bar->formatActiveLatexS(model, false)
@@ -799,7 +884,6 @@ public:
         }
         tf_math_w->setLatex(QString::fromStdString(gs_ltx));
 
-        // Evaluate Root Locus condition factoring in eval_gain
         auto ev = evaluateTransferFunction(loop_poles, loop_zeros, tp, eval_gain);
         last_gain = ev.rl_gain_k;
         double def = computeAngleDeficiency(ev.angle_deg);
@@ -809,25 +893,24 @@ public:
         val_mag->setText(ev.at_pole ? "Inf" : QString::fromStdString(PRECISION.fmt(ev.magnitude)));
         val_gain->setText(ev.at_zero ? "Inf" : QString::fromStdString(PRECISION.fmt(ev.rl_gain_k)));
 
-        QString bg = on_rl ? Theme::BANNER_OK_BG : Theme::BANNER_WARN_BG;
-        QString bd = on_rl ? Theme::BANNER_OK_BD : Theme::BANNER_WARN_BD;
-        QString fg = on_rl ? Theme::BANNER_OK_FG : Theme::BANNER_WARN_FG;
-        QString sub_fg = on_rl ? "#a7f3d0" : "#fde68a";
-        QString val_col = on_rl ? Theme::ACCENT_ZERO : Theme::ACCENT_OPEN;
+        QString stripe = on_rl ? Theme::BANNER_OK_BD : Theme::BANNER_WARN_BD;
+        QString fg     = on_rl ? Theme::BANNER_OK_FG : Theme::BANNER_WARN_FG;
 
-        rl_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1.5px solid %2; border-radius: 5px; }").arg(bg, bd));
-        banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border: none;").arg(fg));
+        rl_banner->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-left: 3px solid %2; border-radius: 0px; }"
+        ).arg(Theme::BG_PANEL_ALT, stripe));
+        banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
         banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
-        banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(sub_fg));
+        banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
 
         for (auto* vl : {val_angle, val_mag, val_gain}) {
-            vl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border:none;").arg(val_col));
+            vl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border: none;").arg(Theme::TEXT_PRIMARY));
         }
 
-        banner_title->setText(on_rl ? "✔ ON ROOT LOCUS" : "✖ NOT ON ROOT LOCUS");
+        banner_title->setText(on_rl ? "ON ROOT LOCUS" : "OFF ROOT LOCUS");
         banner_right->setText(on_rl
             ? QString("|Δθ| = %1° (≤ %2°)").arg(QString::fromStdString(PRECISION.fmt(std::abs(def))), QString::number(tol))
-            : QString("Deficiency Δθ = %1°").arg(QString::fromStdString(PRECISION.fmt(def, true))));
+            : QString("Δθ = %1°").arg(QString::fromStdString(PRECISION.fmt(def, true))));
         if (ev.at_pole && ev.at_zero) {
             banner_sub->setText("Exact open-loop pole-zero cancellation at s");
         } else if (ev.at_pole) {
@@ -843,38 +926,36 @@ public:
                 QString tp_s = (std::abs(tp.imag()) > 1e-5)
                     ? (QString::fromStdString(PRECISION.fmt(PI / std::abs(tp.imag()))) + "s")
                     : "∞";
-                est_tail = QString("  •  2nd-Ord: ζ=%1 (%OS=%2%), Ts=%3s, Tp=%4")
+                est_tail = QString("  |  2nd-Ord: ζ=%1 (%OS=%2%), Ts=%3s, Tp=%4")
                     .arg(QString::fromStdString(PRECISION.fmt(z_tp)))
                     .arg(QString::fromStdString(PRECISION.fmt(niseOsFromZeta(z_tp))))
                     .arg(QString::fromStdString(PRECISION.fmt(ts_tp)))
                     .arg(tp_s);
             }
-            banner_sub->setText(QString("∠G(s)H(s) = ±180°(2k+1) — CL pole at s for %1 = %2%3")
+            banner_sub->setText(QString("CL pole at s for %1 = %2%3")
                 .arg(is_pole_sweep ? "a" : "K")
                 .arg(QString::fromStdString(PRECISION.fmt(ev.rl_gain_k)))
                 .arg(est_tail));
         } else {
-            banner_sub->setText(QString("Off by %1° from ±180° (requires %2° compensator phase to place pole at s)")
+            banner_sub->setText(QString("Off by %1° from ±180° (requires %2° compensator phase)")
                 .arg(QString::fromStdString(PRECISION.fmt(std::abs(def))),
                      QString::fromStdString(PRECISION.fmt(def, true))));
         }
 
-        // Pass combined loop poles, zeros, and loop_gain_factor to the s-plane canvas
         canvas->poles = loop_poles;
         canvas->zeros = loop_zeros;
         canvas->loop_gain_factor = eval_gain;
 
-        // Always keep Ghost RL synced to the uncompensated G(s)H(s)
         canvas->ghost_poles = model->uncompensatedLoopPolesS();
         canvas->ghost_zeros = model->uncompensatedLoopZerosS();
         canvas->show_ghost_locus = chk_ghost_rl && chk_ghost_rl->isChecked();
 
-        // Highlight Gc(s) poles & zeros when Gc(s) is enabled
         canvas->comp_poles = model->comp_enabled_s ? model->c_poles : std::vector<Complex>{};
         canvas->comp_zeros = model->comp_enabled_s ? model->c_zeros : std::vector<Complex>{};
 
         canvas->test_point = tp;
         canvas->is_on_rl = on_rl;
+        canvas->polar_display_mode = is_polar_mode;
         canvas->param_sym = is_pole_sweep ? "a" : "K";
 
         // Sync s-Plane Spec Overlay Lines
@@ -896,6 +977,7 @@ public:
         // Compute Live Closed-Loop Poles & Zeros
         canvas->show_live_k_poles = chk_live_k->isChecked();
         canvas->live_k_val = std::max(0.0, parseNumericInput(edit_live_k->text().toStdString(), 1.0));
+        live_k_poles_lbl->setVisible(canvas->show_live_k_poles);
         if (canvas->show_live_k_poles) {
             size_t deg = std::max(loop_poles.size(), loop_zeros.size());
             Poly den_p = polyFromRoots(loop_poles);
@@ -909,8 +991,6 @@ public:
             Poly char_poly = polyAdd(den_pad, polyScale(num_pad, Complex(eff_k, 0.0)));
             canvas->live_cl_poles = solvePolynomialRoots(char_poly);
 
-            // Closed-loop zeros of T(s) = K*Gc(s)*G(s) / (1 + K*Gc(s)*G(s)*H(s)):
-            // Forward zeros of G(s) and Gc(s), plus poles of feedback H(s) when non-unity
             std::vector<Complex> cl_z = model->zeros;
             if (model->comp_enabled_s) {
                 cl_z.insert(cl_z.end(), model->c_zeros.begin(), model->c_zeros.end());
@@ -928,7 +1008,7 @@ public:
                 z_list += (i ? ",  " : "") + PRECISION.fmtComplex(canvas->live_cl_zeros[i]);
             }
             QString param_sym = is_pole_sweep ? "a" : "K";
-            live_k_poles_lbl->setText(QString("CL Poles @ %1=%2: [%3]  •  CL Zeros: [%4]")
+            live_k_poles_lbl->setText(QString("CL Poles @ %1=%2: [%3]  |  CL Zeros: [%4]")
                 .arg(param_sym)
                 .arg(QString::fromStdString(PRECISION.fmt(canvas->live_k_val)))
                 .arg(p_list.empty() ? "None" : QString::fromStdString(p_list))
@@ -936,7 +1016,7 @@ public:
         } else {
             canvas->live_cl_poles.clear();
             canvas->live_cl_zeros.clear();
-            live_k_poles_lbl->setText("Enable Ts, Tp, ζ to view RL intersections (K, ωn) or click Design Parameters.");
+            live_k_poles_lbl->clear();
         }
 
         // Sync Toggleable 2nd-Order Approximation Check
@@ -948,9 +1028,6 @@ public:
                 if (canvas->show_live_k_poles) {
                     canvas->second_order_report = analyzeSecondOrderApprox(canvas->live_cl_poles, canvas->live_cl_zeros);
                     const auto& rep = canvas->second_order_report;
-                    QString bg = (rep.status == SecondOrderValidity::Valid)    ? Theme::BANNER_OK_BG
-                               : (rep.status == SecondOrderValidity::Marginal) ? Theme::BANNER_WARN_BG
-                                                                               : Theme::BANNER_ERR_BG;
                     QString bd = (rep.status == SecondOrderValidity::Valid)    ? Theme::BANNER_OK_BD
                                : (rep.status == SecondOrderValidity::Marginal) ? Theme::BANNER_WARN_BD
                                                                                : Theme::BANNER_ERR_BD;
@@ -958,17 +1035,17 @@ public:
                                : (rep.status == SecondOrderValidity::Marginal) ? Theme::BANNER_WARN_FG
                                                                                : Theme::BANNER_ERR_FG;
                     second_order_lbl->setStyleSheet(QString(
-                        "background-color: %1; color: %2; border: 1px solid %3; "
-                        "border-radius: 4px; padding: 3px 6px; font-family: Monospace; font-size: 10px; font-weight: bold;")
-                        .arg(bg, fg, bd));
+                        "background-color: %1; color: %2; border: none; border-left: 3px solid %3; "
+                        "border-radius: 0px; padding: 4px 8px; font-family: Monospace; font-size: 10px; font-weight: bold;")
+                        .arg(Theme::BG_PANEL_ALT, fg, bd));
                     second_order_lbl->setText(rep.summary_text);
                 } else {
                     canvas->second_order_report = {};
                     second_order_lbl->setStyleSheet(QString(
-                        "background-color: %1; color: %2; border: 1px solid %3; "
-                        "border-radius: 4px; padding: 3px 6px; font-family: Monospace; font-size: 10px;")
-                        .arg(Theme::BG_INPUT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT));
-                    second_order_lbl->setText("ℹ Check 'Vary Gain K' above to evaluate 2nd-order dominance and display the −5σd boundary.");
+                        "background-color: %1; color: %2; border: none; border-left: 3px solid %3; "
+                        "border-radius: 0px; padding: 4px 8px; font-family: Monospace; font-size: 10px;")
+                        .arg(Theme::BG_PANEL_ALT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT));
+                    second_order_lbl->setText("Check 'Vary Gain K' above to evaluate 2nd-order dominance and show the −5σd boundary.");
                 }
             } else {
                 canvas->second_order_report = {};

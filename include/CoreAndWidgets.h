@@ -4258,23 +4258,46 @@ public:
 
         auto* hdr = new QHBoxLayout();
         hdr->setContentsMargins(0, 0, 0, 0);
+        hdr->setSpacing(3);
+        (void)accent_col; // Keep signature compatible; chrome stays neutral
         auto* t_lbl = new QLabel(title);
         t_lbl->setFixedHeight(20);
-        t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(accent_col));
+        t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
+
         auto* c_lbl = new QLabel("N:");
         c_lbl->setFixedHeight(20);
         c_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
+
         count_spin = new QSpinBox();
         count_spin->setRange(0, 10);
-        count_spin->setFixedHeight(20);
+        count_spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        count_spin->setAlignment(Qt::AlignCenter);
+        count_spin->setFixedSize(26, 20);
         count_spin->setStyleSheet(QString(
-            "QSpinBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 1px 4px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
+            "QSpinBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
         ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+
+        auto makeStepBtn = [&](const QString& sym) {
+            auto* b = new QPushButton(sym);
+            b->setCursor(Qt::PointingHandCursor);
+            b->setFixedSize(18, 20);
+            b->setStyleSheet(QString(
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
+                "QPushButton:hover { background-color: %4; color: %5; border-color: %6; }"
+            ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT, Theme::BG_KEY_NUM, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS));
+            return b;
+        };
+        auto* dec_btn = makeStepBtn("−");
+        auto* inc_btn = makeStepBtn("+");
+        connect(dec_btn, &QPushButton::clicked, count_spin, &QSpinBox::stepDown);
+        connect(inc_btn, &QPushButton::clicked, count_spin, &QSpinBox::stepUp);
 
         hdr->addWidget(t_lbl);
         hdr->addStretch();
         hdr->addWidget(c_lbl);
+        hdr->addWidget(dec_btn);
         hdr->addWidget(count_spin);
+        hdr->addWidget(inc_btn);
         vl->addLayout(hdr);
 
         auto* col_hdr = new QHBoxLayout();

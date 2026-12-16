@@ -170,16 +170,16 @@ public:
         cr_l->setSpacing(4);
 
         auto* nh_lbl = new QLabel(QString("Num_%1:").arg(fb_sym));
-        nh_lbl->setStyleSheet("color: #34d399; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;");
+        nh_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
         h_num_edit = makeDarkEntry("1");
         h_num_edit->setMinimumWidth(45);
 
         auto* dh_lbl = new QLabel(QString("Den_%1:").arg(fb_sym));
-        dh_lbl->setStyleSheet("color: #a78bfa; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;");
+        dh_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
         h_den_edit = makeDarkEntry("1");
         h_den_edit->setMinimumWidth(45);
 
-        auto* solve_h_btn = makeActionBtn("Solve H ➔", Theme::ACCENT_PID);
+        auto* solve_h_btn = makeActionBtn("Solve H", Theme::TEXT_PRIMARY);
         solve_h_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
 
         cr_l->addWidget(nh_lbl);
@@ -449,7 +449,7 @@ public:
 
     explicit UnifiedControllerCard(QWidget* parent = nullptr) : QFrame(parent) {
         setStyleSheet(QString(
-            "UnifiedControllerCard { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+            "UnifiedControllerCard { background-color: %1; border: none; border-bottom: 1px solid %2; border-radius: 0px; }"
         ).arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
 
         auto* vl = new QVBoxLayout(this);
@@ -486,7 +486,7 @@ public:
         seg_l->addWidget(mode_pid_btn);
         seg_l->addWidget(mode_tf_btn);
 
-        synth_btn = new QPushButton("Synthesize...");
+        synth_btn = new QPushButton("Synthesize");
         synth_btn->setCursor(Qt::PointingHandCursor);
         synth_btn->setFixedHeight(22);
         synth_btn->setVisible(false);
@@ -646,7 +646,7 @@ public:
         c_num_edit = makeDarkEntry("1", 50);
         c_den_edit = makeDarkEntry("1", 50);
         kc_edit    = makeDarkEntry("1.0", 50);
-        auto* solve_c_btn = makeActionBtn("Apply Gc(s)", Theme::ACCENT_ZERO, Theme::BG_INPUT);
+        auto* solve_c_btn = makeActionBtn("Apply C(s)", Theme::TEXT_PRIMARY, Theme::BG_INPUT);
         solve_c_btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
         p_grid->addWidget(mkFieldLbl("Num_c:"), 0, 0); p_grid->addWidget(c_num_edit, 0, 1);
@@ -1009,7 +1009,7 @@ std::function<void()> onChanged;
 
 explicit UnifiedDiscreteControllerCard(QWidget* parent = nullptr) : QFrame(parent) {
     setStyleSheet(QString(
-        "UnifiedDiscreteControllerCard { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+        "UnifiedDiscreteControllerCard { background-color: %1; border: none; border-bottom: 1px solid %2; border-radius: 0px; }"
     ).arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
 
     auto* vl = new QVBoxLayout(this);
@@ -1186,7 +1186,7 @@ explicit UnifiedDiscreteControllerCard(QWidget* parent = nullptr) : QFrame(paren
     cz_num_edit = makeDarkEntry("1", 50);
     cz_den_edit = makeDarkEntry("1", 50);
     kcz_edit    = makeDarkEntry("1.0", 50);
-    auto* solve_cz_btn = makeActionBtn("Apply C(z)", Theme::ACCENT_ASYMP, Theme::BG_INPUT);
+    auto* solve_cz_btn = makeActionBtn("Apply C(z)", Theme::TEXT_PRIMARY, Theme::BG_INPUT);
     solve_cz_btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     p_grid->addWidget(mkLbl("Num_c(z):"), 0, 0); p_grid->addWidget(cz_num_edit, 0, 1);
@@ -1212,7 +1212,7 @@ explicit UnifiedDiscreteControllerCard(QWidget* parent = nullptr) : QFrame(paren
     view_stack->addWidget(tf_page);
     body_l->addWidget(view_stack);
 
-    cz_math_w = new MathFormulaWidget("C(z) = 1", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 9);
+    cz_math_w = new MathFormulaWidget("C(z) = 1", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 9);
     body_l->addWidget(cz_math_w);
 
     body_w->setVisible(false);
@@ -2458,7 +2458,7 @@ private:
 
         auto* gc_hdr = new QLabel("1. SYNTHESIZED COMPENSATOR TRANSFER FUNCTION  Gc(s)  &  REQUIRED LOOP GAIN  Kc");
         gc_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_PID));
-        comp_gc_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 12);
+        comp_gc_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 12);
 
         auto* st_hdr = new QLabel("2. STEP-BY-STEP GEOMETRIC & TRIGONOMETRIC SYNTHESIS AT  s_d");
         st_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));

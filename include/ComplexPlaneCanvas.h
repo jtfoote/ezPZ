@@ -327,6 +327,7 @@ public:
     std::vector<std::vector<Complex>> cached_branches;
     Complex test_point = {-2.0, 2.0};
     bool is_on_rl = true;
+    bool polar_display_mode = false;
     double loop_gain_factor = 1.0;
 
     // s-Plane Design Spec Overlays (Ts, Tp, zeta) & Intersections
@@ -727,15 +728,40 @@ protected:
                 cached_ghost_branches = computeRootLocusBranches(ghost_poles, ghost_zeros, 400, ghost_sign);
             }
             QColor ghost_col(148, 163, 184, 120);
-            p.setPen(QPen(ghost_col, 1.8, Qt::DashLine));
+            QPen ghost_pen(ghost_col, 1.8);
+            // Values are multiples of pen width (1.8px): {dash_len, gap_len}
+            // Increase the second number for wider spacing (e.g. {4.0, 5.0} or {5.0, 7.0})
+            ghost_pen.setDashPattern({4.5, 5.5});
+            p.setPen(ghost_pen);
             p.setBrush(Qt::NoBrush);
 
             for (const auto& br : cached_ghost_branches) {
+                QPainterPath gpath;
+                bool has_prev = false;
+                QPointF last_pt;
+
                 for (size_t i = 0; i + 1 < br.size(); ++i) {
-                    if (std::abs(br[i + 1] - br[i]) <= max_world_jump) {
-                        drawClippedLine(p, toPx(br[i]), toPx(br[i + 1]));
+                    double local_rad = std::max(std::abs(br[i]), std::abs(br[i + 1]));
+                    double allowed_jump = std::max(max_world_jump, local_rad * 0.45);
+                    if (std::abs(br[i + 1] - br[i]) > allowed_jump) {
+                        has_prev = false;
+                        continue;
+                    }
+
+                    QPointF a = toPx(br[i]);
+                    QPointF b = toPx(br[i + 1]);
+                    if (clipLineToScreen(a, b, 24.0)) {
+                        if (!has_prev || std::hypot(a.x() - last_pt.x(), a.y() - last_pt.y()) > 1.0) {
+                            gpath.moveTo(a);
+                        }
+                        gpath.lineTo(b);
+                        last_pt = b;
+                        has_prev = true;
+                    } else {
+                        has_prev = false;
                     }
                 }
+                p.drawPath(gpath);
             }
 
             // Faint Ghost Open-Loop Poles (×) and Zeros (○)
@@ -1581,14 +1607,20 @@ protected:
 
             p.setPen(tp_col);
             p.setFont(QFont("Monospace", 9, QFont::Bold));
+            QString coord_str;
+            if (polar_display_mode) {
+                double r_mag = std::abs(test_point);
+                double ang_d = std::arg(test_point) * (180.0 / PI);
+                coord_str = QString("%1∠%2°")
+                    .arg(QString::fromStdString(PRECISION.fmt(r_mag)))
+                    .arg(QString::fromStdString(PRECISION.fmt(ang_d)));
+            } else {
+                coord_str = QString::fromStdString(PRECISION.fmtComplex(test_point));
+            }
+
             QString tag = is_z_plane
-                ? QString("z (%1) |z|=%2 [%3]")
-                    .arg(QString::fromStdString(PRECISION.fmtComplex(test_point)))
-                    .arg(QString::fromStdString(PRECISION.fmt(std::abs(test_point))))
-                    .arg(is_on_rl ? "ON RL" : "OFF RL")
-                : QString("s (%1) [%2]")
-                    .arg(QString::fromStdString(PRECISION.fmtComplex(test_point)))
-                    .arg(is_on_rl ? "ON RL" : "OFF RL");
+                ? QString("z (%1) [%2]").arg(coord_str, is_on_rl ? "ON RL" : "OFF RL")
+                : QString("s (%1) [%2]").arg(coord_str, is_on_rl ? "ON RL" : "OFF RL");
             p.drawText(tp_px + QPointF(10, -8), tag);
         } 
         // Corner Asymptote Math Pill (visible strictly when Asymptotes checkbox is ON)
