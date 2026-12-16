@@ -1,20 +1,24 @@
 #pragma once
 #include "AppSettingsDialog.h"
 #include "SignalPlotterTab.h"
+#include <QSvgRenderer>
+#include <QPointer>
 
 
 // =============================================================================
-// Main Unified Application Window (All 7 Tabs + Precision Bar)
+// Main Unified Application Window (Flush Left Vertical Rail + 10 Workspaces)
 // =============================================================================
 class UnifiedControlSuiteWindow : public QMainWindow {
     Q_OBJECT
 public:
     SharedSystemModel model;
-    QStackedWidget* stack;
-    // std::vector<QPushButton*> tab_btns;
-    QComboBox* tab_combo = nullptr;
-
+    QStackedWidget* stack = nullptr;
+    std::vector<QPushButton*> rail_btns;
+    std::vector<QString> rail_icon_paths;
+    QPushButton* sync_btn = nullptr;
     QPushButton* update_btn = nullptr;
+    QPushButton* settings_btn = nullptr;
+    QPointer<AppSettingsDialog> settings_dlg;
     QString latest_release_url = "https://github.com/jtfoote/ezPZ/releases/latest";
 
     RootLocusTab* rl_tab;
@@ -29,121 +33,102 @@ public:
     SignalPlotterTab* sig_tab;
 
     explicit UnifiedControlSuiteWindow(QWidget* parent = nullptr) : QMainWindow(parent) {
-        setWindowTitle("ezPZ - Control & DSP Workbench");
+        setWindowTitle("ezPZ — Control & DSP Workbench");
         setWindowIcon(QIcon(":/ezpz.svg"));
-        resize(900, 600);
+        resize(1120, 700);
         setStyleSheet(QString("QMainWindow { background-color: %1; }").arg(Theme::BG_WINDOW));
 
         QSettings settings("ControlSuite", "ezPZ");
         model.loadFromSettings(settings);
         int saved_theme = model.theme_index;
-        Theme::setTheme(0);
+        Theme::setTheme(0); // Construct all widgets in canonical theme 0 first
 
         auto* central = new QWidget(this);
         setCentralWidget(central);
-        auto* main_v = new QVBoxLayout(central);
-        main_v->setContentsMargins(12, 8, 12, 10);
+        auto* root_h = new QHBoxLayout(central);
+        root_h->setContentsMargins(0, 0, 0, 0);
+        root_h->setSpacing(0);
 
-        // Top Navigation Bar
-        auto* nav = makeCard();
-        nav->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 6px; padding: 5px;")
-                           .arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
-        auto* nav_l = new QHBoxLayout(nav);
+        // =====================================================================
+        // Left Vertical Workspace Rail (48px flush bar, 1px right hairline)
+        // =====================================================================
+        auto* rail = new QFrame(this);
+        rail->setFixedWidth(48);
+        rail->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-right: 1px solid %2; }"
+        ).arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
 
-        auto* brand = new QLabel("Control Systems & Digital Filter Suite");
-        brand->setStyleSheet(QString("color: %1; font-size: 13px; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        nav_l->addWidget(brand);
-        nav_l->addSpacing(8);
+        auto* rail_v = new QVBoxLayout(rail);
+        rail_v->setContentsMargins(0, 8, 0, 8);
+        rail_v->setSpacing(2);
 
-        const std::vector<QString> tab_names = {
-            "1. s-Plane Locus",
-            "2. Time & PID Sim",
-            "3. z-Plane & Filters",
-            "4. Discrete Time Sim",
-            "5. Scientific Calc",
-            "6. Formulas & Cheat Sheet",
-            "7. Block Diagram",
-            "8. Bode & Nyquist",
-            "9. Routh-Hurwitz",
-            "10. Signal & Spectrum"
+        // Compact Brand Mark
+        auto* brand = new QLabel("ezPZ");
+        brand->setAlignment(Qt::AlignCenter);
+        brand->setFixedHeight(28);
+        brand->setStyleSheet(QString(
+            "color: %1; font-family: Monospace; font-size: 13px; font-weight: bold; letter-spacing: 0.5px; border: none;"
+        ).arg(Theme::TEXT_PRIMARY));
+        rail_v->addWidget(brand);
+        rail_v->addWidget(makeHairline());
+        rail_v->addSpacing(4);
+
+        struct RailSpec { QString icon_path; QString tip; };
+        const std::vector<RailSpec> rail_specs = {
+            {":/icons/s_rl.svg",          "1. s-Plane Root Locus"},
+            {":/icons/timedomain.svg",   "2. Continuous Time & Controller Simulator"},
+            {":/icons/z_rl.svg",          "3. z-Plane & Digital Filter Root Locus"},
+            {":/icons/discrete.svg",      "4. Discrete Time & Filter Simulator"},
+            {":/icons/calc.svg",          "5. Scientific & Symbolic Calculator"},
+            {":/icons/formula.svg",      "6. Formulas & Reference Sheet"},
+            {":/icons/block_diagram.svg", "7. Block Diagram Studio"},
+            {":/icons/bode_plot.svg",          "8. Bode & Nyquist Frequency Response"},
+            {":/icons/routh_hurwitz.svg",         "9. Routh-Hurwitz Stability Table"},
+            {":/icons/fft.svg",           "10. Signal & Spectrum Analyzer"}
         };
 
-        auto* ws_lbl = new QLabel("Workspace:");
-        ws_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border: none;").arg(Theme::TEXT_MUTED));
-        nav_l->addWidget(ws_lbl);
-
-        tab_combo = new QComboBox();
-        tab_combo->setCursor(Qt::PointingHandCursor);
-        tab_combo->setMinimumWidth(240);
-        for (const auto& name : tab_names) {
-            tab_combo->addItem(name);
-        }
-        tab_combo->setStyleSheet(QString(
-            "QComboBox {"
-            "  background-color: %1; color: %2; border: 1px solid %3;"
-            "  border-radius: 5px; padding: 5px 12px; font-weight: bold; font-size: 12px;"
-            "}"
-            "QComboBox:hover { border: 1px solid %4; }"
-            "QComboBox::drop-down { border: none; width: 24px; }"
-            "QComboBox QAbstractItemView {"
-            "  background-color: %1; color: %2; selection-background-color: %4;"
-            "  selection-color: #ffffff; border: 1px solid %3; padding: 4px; outline: 0;"
-            "}"
-        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BG_KEY_ACCENT));
-
-        connect(tab_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-            if (idx >= 0) switchTab(idx);
-        });
-        nav_l->addWidget(tab_combo);
-
-        // Optional: Quick Prev / Next tab buttons right next to the dropdown
-        auto* prev_tab_btn = makeActionBtn("◀", Theme::TEXT_PRIMARY, Theme::BG_INPUT);
-        auto* next_tab_btn = makeActionBtn("▶", Theme::TEXT_PRIMARY, Theme::BG_INPUT);
-        prev_tab_btn->setToolTip("Previous Workspace Tab");
-        next_tab_btn->setToolTip("Next Workspace Tab");
-        connect(prev_tab_btn, &QPushButton::clicked, this, [this, tab_names]() {
-            int next_i = (stack->currentIndex() - 1 + static_cast<int>(tab_names.size())) % static_cast<int>(tab_names.size());
-            switchTab(next_i);
-        });
-        connect(next_tab_btn, &QPushButton::clicked, this, [this, tab_names]() {
-            int next_i = (stack->currentIndex() + 1) % static_cast<int>(tab_names.size());
-            switchTab(next_i);
-        });
-        nav_l->addWidget(prev_tab_btn);
-        nav_l->addWidget(next_tab_btn);
-
-        // Install global event filter on qApp so Alt+Left / Alt+Right always work
-        if (qApp) {
-            qApp->installEventFilter(this);
+        for (size_t i = 0; i < rail_specs.size(); ++i) {
+            auto* b = new QPushButton(); // Icon-only button (no text)
+            b->setCursor(Qt::PointingHandCursor);
+            b->setIconSize(QSize(22, 22));
+            b->setFixedHeight(42);
+            b->setToolTip(rail_specs[i].tip);
+            connect(b, &QPushButton::clicked, this, [this, i]() {
+                switchTab(static_cast<int>(i));
+            });
+            rail_v->addWidget(b);
+            rail_btns.push_back(b);
+            rail_icon_paths.push_back(rail_specs[i].icon_path);
         }
 
-        nav_l->addStretch();
+        rail_v->addStretch(1);
+        rail_v->addWidget(makeHairline());
+        rail_v->addSpacing(4);
 
-        update_btn = makeActionBtn("Update Available!", Theme::ACCENT_ZERO, Theme::BG_PANEL);
+        // Update Badge (hidden unless a newer GitHub release is found)
+        update_btn = new QPushButton();
+        update_btn->setCursor(Qt::PointingHandCursor);
+        update_btn->setIconSize(QSize(20, 20));
+        update_btn->setFixedHeight(38);
         update_btn->setVisible(false);
         update_btn->setToolTip("A newer release of ezPZ is available on GitHub.");
+        update_btn->setStyleSheet(QString(
+            "QPushButton { background-color: transparent; border: none; padding: 0px; }"
+            "QPushButton:hover { background-color: %1; }"
+        ).arg(Theme::BG_PANEL));
         connect(update_btn, &QPushButton::clicked, this, [this]() {
             QDesktopServices::openUrl(QUrl(latest_release_url));
         });
-        nav_l->addWidget(update_btn);
+        rail_v->addWidget(update_btn);
 
-        auto* sync_btn = makeActionBtn(
-            model.sync_enabled ? "🔗 Sync: ON" : "🔓 Sync: OFF",
-            model.sync_enabled ? Theme::ACCENT_PID : Theme::TEXT_MUTED,
-            Theme::BG_PANEL_ALT
-        );
+        // Sync Toggle
+        sync_btn = new QPushButton(model.sync_enabled ? "Sync\nON" : "Sync\nOFF");
+        sync_btn->setCursor(Qt::PointingHandCursor);
+        sync_btn->setFixedHeight(36);
         sync_btn->setToolTip("Toggle cross-tab transfer function G(s) / H(z) synchronization");
-        connect(sync_btn, &QPushButton::clicked, this, [this, sync_btn]() {
+        connect(sync_btn, &QPushButton::clicked, this, [this]() {
             model.sync_enabled = !model.sync_enabled;
-            sync_btn->setText(model.sync_enabled ? "🔗 Sync: ON" : "🔓 Sync: OFF");
-            sync_btn->setStyleSheet(QString(
-                "QPushButton { background-color: %1; color: %2; border: 1px solid %2; border-radius: 4px; padding: 4px 9px; font-weight: bold; font-size: 11px; }"
-                "QPushButton:hover { background-color: %3; color: %2; border: 1px solid %2; }"
-            ).arg(Theme::BG_PANEL_ALT,
-                  model.sync_enabled ? Theme::ACCENT_PID : Theme::TEXT_MUTED,
-                  Theme::BG_KEY_NUM));
-
-            // If turning Sync back ON, push the currently visible tab's G(s)/H(z) to all other tabs!
+            refreshSyncButtonStyle();
             if (model.sync_enabled) {
                 int cur = stack->currentIndex();
                 if (cur == 0 && rl_tab) {
@@ -164,11 +149,25 @@ public:
                 refreshAllTabs();
             }
         });
-        nav_l->addWidget(sync_btn);
+        rail_v->addWidget(sync_btn);
 
-        auto* settings_btn = makeActionBtn("⚙ Settings", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
+        // Settings Button
+        settings_btn = new QPushButton();
+        settings_btn->setCursor(Qt::PointingHandCursor);
+        settings_btn->setIconSize(QSize(20, 20));
+        settings_btn->setFixedHeight(38);
+        settings_btn->setToolTip("Settings & Themes");
+        settings_btn->setStyleSheet(QString(
+            "QPushButton { background-color: transparent; border: none; padding: 0px; }"
+            "QPushButton:hover { background-color: %1; }"
+        ).arg(Theme::BG_PANEL));
         connect(settings_btn, &QPushButton::clicked, this, [this]() {
-            auto* dlg = new AppSettingsDialog(
+            if (settings_dlg) {
+                settings_dlg->raise();
+                settings_dlg->activateWindow();
+                return;
+            }
+            settings_dlg = new AppSettingsDialog(
                 &model,
                 [this]() { refreshAllTabs(); },
                 [this]() { model.resetToDefaults(); refreshAllTabs(); },
@@ -177,13 +176,17 @@ public:
                     applyThemeLive(new_theme_idx);
                 }
             );
-            dlg->setAttribute(Qt::WA_DeleteOnClose);
-            dlg->show();
+            settings_dlg->setAttribute(Qt::WA_DeleteOnClose);
+            settings_dlg->show();
         });
-        nav_l->addWidget(settings_btn);
-        main_v->addWidget(nav);
+        rail_v->addWidget(settings_btn);
+        root_h->addWidget(rail);
 
-        // 7-Tab Stack
+        if (qApp) {
+            qApp->installEventFilter(this);
+        }
+
+        // 10-Workspace Stack
         stack = new QStackedWidget();
         rl_tab = new RootLocusTab(&model, [this](double) {
             refreshAllTabs();
@@ -202,9 +205,9 @@ public:
             if (!p.empty()) model.test_point = p[0];
             refreshAllTabs();
         });
-        freq_tab = new FrequencyResponseTab(&model);
+        freq_tab  = new FrequencyResponseTab(&model);
         routh_tab = new RouthHurwitzTab(&model);
-        sig_tab = new SignalPlotterTab(&model);
+        sig_tab   = new SignalPlotterTab(&model);
 
         stack->addWidget(rl_tab);
         stack->addWidget(pid_tab);
@@ -216,7 +219,7 @@ public:
         stack->addWidget(freq_tab);
         stack->addWidget(routh_tab);
         stack->addWidget(sig_tab);
-        main_v->addWidget(stack, 1);
+        root_h->addWidget(stack, 1);
 
         model.listeners.push_back([this](const std::string& src) {
             if (src != "root_locus")   rl_tab->loadFromModel();
@@ -249,10 +252,68 @@ public:
         checkForUpdates();
     }
 
-    void activateIndependentTabState(int idx) {
-        if (model.sync_enabled) return; // When synced, all tabs already share model
+    static QIcon loadTintedSvgIcon(const QString& res_path, const QString& hex_color, int px = 22) {
+        QFile f(res_path);
+        if (!f.open(QIODevice::ReadOnly)) return QIcon();
+        QByteArray data = f.readAll();
+        data.replace("currentColor", hex_color.toUtf8());
 
-        // Push the active tab's own UI cards/inputs into model without notifying other tabs
+        QSvgRenderer renderer(data);
+        if (!renderer.isValid()) return QIcon();
+
+        QImage img(px * 2, px * 2, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        renderer.render(&p, QRectF(0, 0, px * 2, px * 2));
+        p.end(); // Flush and release painter BEFORE creating QPixmap/QIcon
+
+        QPixmap pm = QPixmap::fromImage(img);
+        pm.setDevicePixelRatio(2.0);
+        return QIcon(pm);
+    }
+
+    void refreshRailStyles(int active_idx) {
+        QString act_ss = QString(
+            "QPushButton { background-color: %1; border: none; border-left: 2px solid %2; padding: 0px; }"
+        ).arg(Theme::BG_PANEL_ALT, Theme::BORDER_FOCUS);
+        QString idle_ss = QString(
+            "QPushButton { background-color: transparent; border: none; border-left: 2px solid transparent; padding: 0px; }"
+            "QPushButton:hover { background-color: %1; }"
+        ).arg(Theme::BG_PANEL);
+
+        for (size_t i = 0; i < rail_btns.size(); ++i) {
+            bool act = (static_cast<int>(i) == active_idx);
+            rail_btns[i]->setStyleSheet(act ? act_ss : idle_ss);
+            if (i < rail_icon_paths.size()) {
+                rail_btns[i]->setIcon(loadTintedSvgIcon(
+                    rail_icon_paths[i],
+                    act ? Theme::TEXT_PRIMARY : Theme::TEXT_MUTED,
+                    22
+                ));
+            }
+        }
+        if (update_btn) {
+            update_btn->setIcon(loadTintedSvgIcon(":/icons/update.svg", Theme::ACCENT_ZERO, 20));
+        }
+        if (settings_btn) {
+            settings_btn->setIcon(loadTintedSvgIcon(":/icons/settings.svg", Theme::TEXT_MUTED, 20));
+        }
+    }
+
+    void refreshSyncButtonStyle() {
+        if (!sync_btn) return;
+        sync_btn->setText(model.sync_enabled ? "Sync\nON" : "Sync\nOFF");
+        sync_btn->setStyleSheet(QString(
+            "QPushButton { background-color: transparent; color: %1; border: none; font-family: Monospace; font-size: 10px; font-weight: bold; }"
+            "QPushButton:hover { background-color: %2; }"
+        ).arg(model.sync_enabled ? Theme::ACCENT_PID : Theme::TEXT_MUTED, Theme::BG_PANEL_ALT));
+    }
+
+    void activateIndependentTabState(int idx) {
+        if (model.sync_enabled) return;
+
         if (idx == 0 && rl_tab) {
             model.poles = rl_tab->poles_card->getValues();
             model.zeros = rl_tab->zeros_card->getValues();
@@ -292,10 +353,7 @@ public:
     void switchTab(int idx) {
         if (idx < 0 || idx >= stack->count()) return;
         stack->setCurrentIndex(idx);
-        if (tab_combo) {
-            QSignalBlocker blocker(tab_combo);
-            tab_combo->setCurrentIndex(idx);
-        }
+        refreshRailStyles(idx);
         activateIndependentTabState(idx);
     }
 
@@ -349,9 +407,8 @@ public:
                     latest_release_url = html_url;
                 }
                 if (update_btn) {
-                    update_btn->setText(QString("⬇ Update (%1)").arg(tag));
                     update_btn->setToolTip(
-                        QString("ezPZ %1 is available (currently running v%2).\nClick to open the GitHub Release page.")
+                        QString("Update available: ezPZ %1 (running v%2)\nClick to open the GitHub Release page.")
                             .arg(tag, clean_local)
                     );
                     update_btn->setVisible(true);
@@ -359,7 +416,7 @@ public:
             }
         });
     }
-    
+
     void applyThemeLive(int target_theme_idx, int source_theme_idx = -1) {
         if (source_theme_idx >= 0) {
             Theme::setTheme(source_theme_idx);
@@ -392,28 +449,13 @@ public:
             pal.setColor(QPalette::Text, QColor(Theme::TEXT_PRIMARY));
             pal.setColor(QPalette::Button, QColor(Theme::BG_INPUT));
             pal.setColor(QPalette::ButtonText, QColor(Theme::TEXT_PRIMARY));
-            pal.setColor(QPalette::Highlight, QColor(Theme::ACCENT_ZERO));
+            pal.setColor(QPalette::Highlight, QColor(Theme::BORDER_FOCUS));
             pal.setColor(QPalette::HighlightedText, QColor(Theme::BG_WINDOW));
             pal.setColor(QPalette::Mid, QColor(Theme::BORDER_INPUT));
             pal.setColor(QPalette::Dark, QColor(Theme::BORDER_INPUT));
             qApp->setPalette(pal);
 
-            QString global_controls_ss = QString(
-                "QSlider::groove:horizontal { "
-                "    height: 6px; background: %1; border: 1px solid %2; border-radius: 3px; "
-                "} "
-                "QSlider::sub-page:horizontal { "
-                "    background: %3; border-radius: 3px; "
-                "} "
-                "QSlider::handle:horizontal { "
-                "    background: %4; border: 1px solid %3; width: 12px; margin: -4px 0; border-radius: 6px; "
-                "} "
-                "QSlider::groove:horizontal:disabled { background: %1; border-color: %2; } "
-                "QSlider::sub-page:horizontal:disabled { background: %2; } "
-                "QSlider::handle:horizontal:disabled { background: %2; border-color: %2; } "
-            ).arg(Theme::BG_PANEL_ALT, Theme::BORDER_INPUT, Theme::ACCENT_ZERO, Theme::TEXT_PRIMARY);
-
-            qApp->setStyleSheet(global_controls_ss);
+            qApp->setStyleSheet(Theme::buildGlobalStyleSheet());
         }
 
         this->setStyleSheet(swapSheetStr(this->styleSheet()));
@@ -429,23 +471,23 @@ public:
             }
             w->update();
         }
+        refreshRailStyles(stack ? stack->currentIndex() : 0);
+        refreshSyncButtonStyle();
     }
 
-    protected:
+protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
             auto* ke = static_cast<QKeyEvent*>(event);
-            // Check that ONLY the Alt modifier is held
             if ((ke->modifiers() & (Qt::AltModifier | Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier)) == Qt::AltModifier) {
-                if (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Right) {
+                if (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Right ||
+                    ke->key() == Qt::Key_Up   || ke->key() == Qt::Key_Down) {
                     if (event->type() == QEvent::ShortcutOverride) {
-                        // Tell Qt not to let QLineEdit/QComboBox swallow Alt+Left/Right
                         event->accept();
                         return true;
                     }
-                    // On the actual KeyPress, switch the tab
                     if (stack && stack->count() > 0 && this->isActiveWindow()) {
-                        int delta = (ke->key() == Qt::Key_Left) ? -1 : 1;
+                        int delta = (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Up) ? -1 : 1;
                         int next_i = (stack->currentIndex() + delta + stack->count()) % stack->count();
                         switchTab(next_i);
                         event->accept();
@@ -472,7 +514,6 @@ public:
         if (rl_tab && rl_tab->chk_ghost_rl) {
             settings.setValue("rl/ghost_rl", rl_tab->chk_ghost_rl->isChecked());
         }
-
         if (zp_tab && zp_tab->comp_z_card) {
             zp_tab->comp_z_card->syncToModelZ(&model);
         }
@@ -505,7 +546,7 @@ inline int runCli(int argc, char* argv[]) {
         else if (arg == "--kp") model.kp = std::stod(nextVal());
         else if (arg == "--ki") model.ki = std::stod(nextVal());
         else if (arg == "--kd") model.kd = std::stod(nextVal());
-        else if (arg == "--no-pid") { no_pid = true; model.pid_enabled = false; model.d_pid_enabled = false; }
+        else if (arg == "--no-pid") { no_pid = true; model.setControllerEnabledS(false); model.setControllerEnabledZ(false); }
         else if (arg == "--simulate") do_sim = true;
         else if (arg == "--dsimulate") do_dsim = true;
         else if (arg == "--point") {

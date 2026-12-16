@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6">
+  
+  <path d="M3.5 3.5 V20.5 H20.5" stroke-width="1.4" />
+  
+  <line x1="3.5" y1="13" x2="20.5" y2="13" stroke-width="1.1" opacity="0.38" />
+  <line x1="11.2" y1="4.5" x2="11.2" y2="20.5" stroke-width="1.1" stroke-dasharray="2 2" opacity="0.45" />
+  
+  <path d="M3.5 7.8 H10.2 C11.6 7.8, 12.2 8.6, 13 10.0 L19.5 19.5" />
+</svg>

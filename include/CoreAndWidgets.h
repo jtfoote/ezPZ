@@ -25,53 +25,54 @@ static constexpr double PI = 3.14159265358979323846;
 namespace Theme {
     inline int current_theme = 0;
     inline bool is_light     = false;
-    // Default theme definition (Midnight Slate)
-    inline QString BG_WINDOW      = "#0b0e14";
-    inline QString BG_HEADER      = "#080b10";
-    inline QString BG_PANEL       = "#121722";
-    inline QString BG_PANEL_ALT   = "#171e2b";
-    inline QString BG_INPUT       = "#090d16";
-    inline QString BG_PLOT        = "#0d111a";
-    inline QString BG_KEY_NUM     = "#1e2636";
-    inline QString BG_KEY_FN      = "#182030";
-    inline QString BG_KEY_ACCENT  = "#0369a2";
 
-    inline QString BORDER_PANEL   = "#1f293d";
-    inline QString BORDER_INPUT   = "#2b364f";
-    inline QString BORDER_FOCUS   = "#0284c7";
-    inline QString BORDER_BTN     = "#334155";
+    // Default theme definition (Graphite Dark — Neutral Desktop Instrument)
+    inline QString BG_WINDOW      = "#111315";
+    inline QString BG_HEADER      = "#0d0f11";
+    inline QString BG_PANEL       = "#16181c";
+    inline QString BG_PANEL_ALT   = "#1c1f24";
+    inline QString BG_INPUT       = "#101216";
+    inline QString BG_PLOT        = "#121418";
+    inline QString BG_KEY_NUM     = "#242830";
+    inline QString BG_KEY_FN      = "#1b1e23";
+    inline QString BG_KEY_ACCENT  = "#2b6cb0";
 
-    inline QString TEXT_PRIMARY   = "#f1f5f9";
-    inline QString TEXT_SECONDARY = "#cbd5e1";
-    inline QString TEXT_MUTED     = "#94a3b8";
+    inline QString BORDER_PANEL   = "#262a31";
+    inline QString BORDER_INPUT   = "#323842";
+    inline QString BORDER_FOCUS   = "#4b9cd3";
+    inline QString BORDER_BTN     = "#3e4552";
 
-    inline QString ACCENT_POLE    = "#f87171";
-    inline QString ACCENT_ZERO    = "#38bdf8";
-    inline QString ACCENT_PID     = "#34d399";
-    inline QString ACCENT_LOCUS   = "#c084fc";
-    inline QString ACCENT_ARROW   = "#facc15";
-    inline QString ACCENT_ASYMP   = "#22d3ee";
-    inline QString ACCENT_OPEN    = "#fb923c";
-    inline QString ACCENT_IMAG    = "#f472b6";
+    inline QString TEXT_PRIMARY   = "#e4e7ec";
+    inline QString TEXT_SECONDARY = "#b4bcc8";
+    inline QString TEXT_MUTED     = "#808996";
 
-    inline QString BANNER_OK_BG   = "#062e22";
-    inline QString BANNER_OK_BD   = "#10b981";
-    inline QString BANNER_OK_FG   = "#34d399";
+    inline QString ACCENT_POLE    = "#e06c75";
+    inline QString ACCENT_ZERO    = "#56b6c2";
+    inline QString ACCENT_PID     = "#50c878";
+    inline QString ACCENT_LOCUS   = "#b48ead";
+    inline QString ACCENT_ARROW   = "#e5c07b";
+    inline QString ACCENT_ASYMP   = "#4dc4d4";
+    inline QString ACCENT_OPEN    = "#d19a66";
+    inline QString ACCENT_IMAG    = "#d973a5";
 
-    inline QString BANNER_WARN_BG = "#332407";
-    inline QString BANNER_WARN_BD = "#f59e0b";
-    inline QString BANNER_WARN_FG = "#fbbf24";
+    inline QString BANNER_OK_BG   = "#13261d";
+    inline QString BANNER_OK_BD   = "#2e8b57";
+    inline QString BANNER_OK_FG   = "#52c97a";
 
-    inline QString BANNER_ERR_BG  = "#361117";
-    inline QString BANNER_ERR_BD  = "#ef4444";
-    inline QString BANNER_ERR_FG  = "#f87171";
+    inline QString BANNER_WARN_BG = "#292112";
+    inline QString BANNER_WARN_BD = "#c88a2e";
+    inline QString BANNER_WARN_FG = "#e6b450";
 
-    inline QString GRID_MAJOR     = "#1a2233";
-    inline QString AXIS_LINE      = "#3b4963";
+    inline QString BANNER_ERR_BG  = "#2b1619";
+    inline QString BANNER_ERR_BD  = "#c94a54";
+    inline QString BANNER_ERR_FG  = "#e36d76";
+
+    inline QString GRID_MAJOR     = "#1e2229";
+    inline QString AXIS_LINE      = "#434b59";
 
     inline QStringList themeNames() {
         return {
-            "Midnight Slate (Default Dark)",
+            "Graphite Dark (Default)",
             "Crisp Daylight (Light)",
             "Catppuccin Mocha",
             "Nord Polar",
@@ -79,7 +80,8 @@ namespace Theme {
             "Solarized Paper (Warm Light)",
             "Tokyo Night",
             "Retro CRT",
-            "Rose Pine Dawn"
+            "Rose Pine Dawn",
+            "Midnight Slate"
         };
     }
 
@@ -139,7 +141,7 @@ namespace Theme {
             ACCENT_OPEN    = "#fab387"; ACCENT_IMAG    = "#f5c2e7";
             BANNER_OK_BG   = "#1e3a2f"; BANNER_OK_BD   = "#a6e3a2"; BANNER_OK_FG   = "#a6e3a3";
             BANNER_WARN_BG = "#3b3222"; BANNER_WARN_BD = "#f9e2ae"; BANNER_WARN_FG = "#f9e2ad";
-            BANNER_ERR_BG  = "#3c232e"; BANNER_ERR_BD   = "#f38ba7"; BANNER_ERR_FG  = "#f38ba6";
+            BANNER_ERR_BG  = "#3c232e"; BANNER_ERR_BD  = "#f38ba7"; BANNER_ERR_FG  = "#f38ba6";
             GRID_MAJOR     = "#2a2b3d"; AXIS_LINE      = "#585b71";
             break;
 
@@ -202,6 +204,7 @@ namespace Theme {
             BANNER_ERR_BG  = "#f9dedd"; BANNER_ERR_BD  = "#dc322e"; BANNER_ERR_FG  = "#a8201d";
             GRID_MAJOR     = "#eae3cf"; AXIS_LINE      = "#93a1a2";
             break;
+
         case 6: // Tokyo Night
             BG_WINDOW      = "#1a1b26"; BG_HEADER      = "#13141c";
             BG_PANEL       = "#1f2335"; BG_PANEL_ALT   = "#24283b";
@@ -221,6 +224,7 @@ namespace Theme {
             BANNER_ERR_BG  = "#362029"; BANNER_ERR_BD  = "#db4b4b"; BANNER_ERR_FG  = "#f7768d";
             GRID_MAJOR     = "#23273a"; AXIS_LINE      = "#565f89";
             break;
+
         case 7: // Phosphor Oscilloscope (Retro CRT)
             BG_WINDOW      = "#050a06"; BG_HEADER      = "#030604";
             BG_PANEL       = "#08110a"; BG_PANEL_ALT   = "#0c190f";
@@ -260,10 +264,8 @@ namespace Theme {
             BANNER_ERR_BG  = "#f7e2e7"; BANNER_ERR_BD  = "#b4637b"; BANNER_ERR_FG  = "#8f4258";
             GRID_MAJOR     = "#ece4dc"; AXIS_LINE      = "#b8b3c2";
             break;
-        case 0: // Midnight Slate (Default Dark)
-        default:
-            current_theme  = 0;
-            is_light       = false;
+
+        case 9: // Midnight Slate
             BG_WINDOW      = "#0b0e14"; BG_HEADER      = "#080b10";
             BG_PANEL       = "#121722"; BG_PANEL_ALT   = "#171e2b";
             BG_INPUT       = "#090d16"; BG_PLOT        = "#0d111a";
@@ -282,7 +284,53 @@ namespace Theme {
             BANNER_ERR_BG  = "#361117"; BANNER_ERR_BD  = "#ef4444"; BANNER_ERR_FG  = "#f87171";
             GRID_MAJOR     = "#1a2233"; AXIS_LINE      = "#3b4963";
             break;
+
+        case 0: // Graphite Dark (Default)
+        default:
+            current_theme  = 0;
+            is_light       = false;
+            BG_WINDOW      = "#111315"; BG_HEADER      = "#0d0f11";
+            BG_PANEL       = "#16181c"; BG_PANEL_ALT   = "#1c1f24";
+            BG_INPUT       = "#101216"; BG_PLOT        = "#121418";
+            BG_KEY_NUM     = "#242830"; BG_KEY_FN      = "#1b1e23";
+            BG_KEY_ACCENT  = "#2b6cb0";
+            BORDER_PANEL   = "#262a31"; BORDER_INPUT   = "#323842";
+            BORDER_FOCUS   = "#4b9cd3"; BORDER_BTN     = "#3e4552";
+            TEXT_PRIMARY   = "#e4e7ec"; TEXT_SECONDARY = "#b4bcc8";
+            TEXT_MUTED     = "#808996";
+            ACCENT_POLE    = "#e06c75"; ACCENT_ZERO    = "#56b6c2";
+            ACCENT_PID     = "#50c878"; ACCENT_LOCUS   = "#b48ead";
+            ACCENT_ARROW   = "#e5c07b"; ACCENT_ASYMP   = "#4dc4d4";
+            ACCENT_OPEN    = "#d19a66"; ACCENT_IMAG    = "#d973a5";
+            BANNER_OK_BG   = "#13261d"; BANNER_OK_BD   = "#2e8b57"; BANNER_OK_FG   = "#52c97a";
+            BANNER_WARN_BG = "#292112"; BANNER_WARN_BD = "#c88a2e"; BANNER_WARN_FG = "#e6b450";
+            BANNER_ERR_BG  = "#2b1619"; BANNER_ERR_BD  = "#c94a54"; BANNER_ERR_FG  = "#e36d76";
+            GRID_MAJOR     = "#1e2229"; AXIS_LINE      = "#434b59";
+            break;
         }
+    }
+
+    // Centralized native-feeling desktop instrument stylesheet
+    inline QString buildGlobalStyleSheet() {
+        return QString(
+            "QSplitter::handle { background-color: %1; }"
+            "QSplitter::handle:hover { background-color: %2; }"
+            "QScrollBar:vertical { background: transparent; width: 7px; margin: 0px; }"
+            "QScrollBar::handle:vertical { background: %3; min-height: 24px; border-radius: 3px; }"
+            "QScrollBar::handle:vertical:hover { background: %4; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+            "QScrollBar:horizontal { background: transparent; height: 7px; margin: 0px; }"
+            "QScrollBar::handle:horizontal { background: %3; min-width: 24px; border-radius: 3px; }"
+            "QScrollBar::handle:horizontal:hover { background: %4; }"
+            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }"
+            "QSlider::groove:horizontal { height: 4px; background: %5; border: 1px solid %3; border-radius: 2px; }"
+            "QSlider::sub-page:horizontal { background: %2; border-radius: 2px; }"
+            "QSlider::handle:horizontal { background: %6; border: 1px solid %2; width: 10px; height: 10px; margin: -4px 0; border-radius: 2px; }"
+            "QSlider::groove:horizontal:disabled { background: %5; border-color: %1; }"
+            "QSlider::sub-page:horizontal:disabled { background: %1; }"
+            "QSlider::handle:horizontal:disabled { background: %3; border-color: %1; }"
+            "QToolTip { background-color: %7; color: %6; border: 1px solid %3; padding: 4px 6px; font-size: 11px; }"
+        ).arg(BORDER_PANEL, BORDER_FOCUS, BORDER_INPUT, BORDER_BTN, BG_PANEL_ALT, TEXT_PRIMARY, BG_HEADER);
     }
 }
 
@@ -4112,21 +4160,38 @@ public:
 // =============================================================================
 // Helper UI Factory Functions & Reusable Pole/Zero Table Widget
 // =============================================================================
+// =============================================================================
+// Helper UI Factory Functions & Reusable Pole/Zero Table Widget
+// =============================================================================
 inline QFrame* makeCard(QWidget* parent = nullptr) {
     auto* f = new QFrame(parent);
-    f->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 6px; }")
+    f->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; border-radius: 0px; }")
                      .arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
     return f;
+}
+
+inline QFrame* makeHairline(QWidget* parent = nullptr) {
+    auto* line = new QFrame(parent);
+    line->setFixedHeight(1);
+    line->setStyleSheet(QString("background-color: %1; border: none;").arg(Theme::BORDER_PANEL));
+    return line;
+}
+
+inline QLabel* makeSectionHeader(const QString& text, QWidget* parent = nullptr) {
+    auto* l = new QLabel(text.toUpper(), parent);
+    l->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.6px; border: none;")
+                     .arg(Theme::TEXT_MUTED));
+    return l;
 }
 
 inline QLineEdit* makeDarkEntry(const QString& init_val = "", int width = 80) {
     auto* e = new QLineEdit(init_val);
     if (width > 0) e->setMinimumWidth(width);
     e->setStyleSheet(QString(
-        "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 3px 6px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
+        "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 5px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
         "QLineEdit:focus { border: 1px solid %4; }"
         "QLineEdit:disabled { color: %5; background-color: %6; }"
-    ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::ACCENT_ZERO, Theme::TEXT_MUTED, Theme::BG_PANEL_ALT));
+    ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BORDER_FOCUS, Theme::TEXT_MUTED, Theme::BG_PANEL_ALT));
     return e;
 }
 
@@ -4134,13 +4199,12 @@ inline QPushButton* makeActionBtn(const QString& text, const QString& accent_fg,
     auto* b = new QPushButton(text);
     b->setCursor(Qt::PointingHandCursor);
     bool is_filled = (bg != Theme::BG_INPUT);
-    QString border_col = is_filled ? bg : accent_fg;
-    QString hover_fg   = is_filled ? bg : accent_fg;
+    QString border_col = is_filled ? bg : Theme::BORDER_INPUT;
     b->setStyleSheet(QString(
-        "QPushButton { background-color: %1; color: %2; border: 1px solid %5; border-radius: 4px; padding: 4px 9px; font-weight: bold; font-size: 11px; }"
-        "QPushButton:hover { background-color: %4; color: %6; border: 1px solid %6; }"
+        "QPushButton { background-color: %1; color: %2; border: 1px solid %5; border-radius: 2px; padding: 3px 8px; font-weight: bold; font-size: 11px; }"
+        "QPushButton:hover { background-color: %4; color: %2; border: 1px solid %6; }"
         "QPushButton:disabled { color: %3; border-color: %3; }"
-    ).arg(bg, accent_fg, Theme::TEXT_MUTED, Theme::BG_KEY_NUM, border_col, hover_fg));
+    ).arg(bg, accent_fg, Theme::TEXT_MUTED, Theme::BG_KEY_NUM, border_col, Theme::BORDER_FOCUS));
     return b;
 }
 
@@ -4148,11 +4212,11 @@ inline QScrollArea* wrapInLeftScroll(QWidget* left_w, int min_w = 340) {
     auto* sa = new QScrollArea();
     sa->setWidgetResizable(true);
     sa->setFrameShape(QFrame::NoFrame);
-    // Allow horizontal scrollbar ONLY if user drags panel narrower than content's natural min width
     sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     sa->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    sa->setMinimumWidth(260); // Lets user smoothly drag the divider on half-screen windows
-    sa->setStyleSheet("QScrollArea { background: transparent; border: none; }");
+    sa->setMinimumWidth(260);
+    sa->setStyleSheet(QString("QScrollArea { background-color: %1; border: none; }").arg(Theme::BG_PANEL));
+    left_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
     left_w->setMinimumWidth(min_w);
     sa->setWidget(left_w);
     return sa;
@@ -4162,15 +4226,14 @@ inline void configureMainSplitter(QSplitter* splitter, QWidget* left_scroll, QWi
     right_card->setMinimumWidth(280);
     splitter->addWidget(left_scroll);
     splitter->addWidget(right_card);
-    // CRITICAL: Stop QSplitter from snapping to 100% cards or 100% plot!
     splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(6);
+    splitter->setHandleWidth(2);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({430, 650});
+    splitter->setSizes({420, 680});
 }
 
-// Reusable Editable Poles (×) & Zeros (○) Card with SpinBox Count & Scrollable Re/Im Rows
+// Flat, Borderless Editable Poles (×) & Zeros (○) Sub-Table (No Nested Card Borders)
 class PoleZeroEditorCard : public QFrame {
     Q_OBJECT
 public:
@@ -4186,28 +4249,26 @@ public:
     PoleZeroEditorCard(const QString& title, const QString& accent_col, double def_re = -1.0, QWidget* parent = nullptr)
         : QFrame(parent), default_re(def_re)
     {
-        setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 6px; }")
-                      .arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
-        // Prevent the card from stretching vertically and creating gaps around '# Re Im'
+        setStyleSheet("QFrame { background: transparent; border: none; }");
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 
         auto* vl = new QVBoxLayout(this);
-        vl->setContentsMargins(8, 6, 8, 6);
+        vl->setContentsMargins(2, 4, 2, 2);
         vl->setSpacing(2);
 
         auto* hdr = new QHBoxLayout();
         hdr->setContentsMargins(0, 0, 0, 0);
         auto* t_lbl = new QLabel(title);
-        t_lbl->setFixedHeight(22);
-        t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border: none;").arg(accent_col));
-        auto* c_lbl = new QLabel("Count:");
-        c_lbl->setFixedHeight(22);
-        c_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border: none;");
+        t_lbl->setFixedHeight(20);
+        t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(accent_col));
+        auto* c_lbl = new QLabel("N:");
+        c_lbl->setFixedHeight(20);
+        c_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
         count_spin = new QSpinBox();
         count_spin->setRange(0, 10);
-        count_spin->setFixedHeight(22);
+        count_spin->setFixedHeight(20);
         count_spin->setStyleSheet(QString(
-            "QSpinBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 1px 4px; font-family: Monospace; font-weight: bold; }"
+            "QSpinBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 1px 4px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
         ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
 
         hdr->addWidget(t_lbl);
@@ -4217,10 +4278,10 @@ public:
         vl->addLayout(hdr);
 
         auto* col_hdr = new QHBoxLayout();
-        col_hdr->setContentsMargins(0, 2, 0, 0);
-        auto* h_idx = new QLabel("#");  h_idx->setFixedWidth(18); h_idx->setFixedHeight(16); h_idx->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        auto* h_re  = new QLabel("Re"); h_re->setFixedHeight(16); h_re->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        auto* h_im  = new QLabel("Im"); h_im->setFixedHeight(16); h_im->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
+        col_hdr->setContentsMargins(0, 1, 0, 0);
+        auto* h_idx = new QLabel("#");  h_idx->setFixedWidth(16); h_idx->setFixedHeight(14); h_idx->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        auto* h_re  = new QLabel("Re"); h_re->setFixedHeight(14); h_re->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        auto* h_im  = new QLabel("Im"); h_im->setFixedHeight(14); h_im->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
         col_hdr->addWidget(h_idx);
         col_hdr->addWidget(h_re, 1);
         col_hdr->addWidget(h_im, 1);
@@ -4238,7 +4299,7 @@ public:
         rows_layout->setSpacing(3);
         rows_layout->setAlignment(Qt::AlignTop);
         scroll->setWidget(container);
-        scroll->setMinimumHeight(34);
+        scroll->setMinimumHeight(30);
         vl->addWidget(scroll, 1);
 
         connect(count_spin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int cnt) {
@@ -4253,7 +4314,7 @@ public:
         int peer_rows = (peer_card && peer_card->count_spin)
                         ? std::clamp(peer_card->count_spin->value(), 1, 4)
                         : my_rows;
-        int target_h = std::max(my_rows, peer_rows) * 27 + 6;
+        int target_h = std::max(my_rows, peer_rows) * 25 + 4;
         if (scroll) scroll->setFixedHeight(target_h);
         if (peer_card && peer_card->scroll) peer_card->scroll->setFixedHeight(target_h);
     }
@@ -4272,11 +4333,11 @@ public:
             hl->setContentsMargins(0, 0, 0, 0);
             hl->setSpacing(4);
             auto* il = new QLabel(QString::number(idx + 1));
-            il->setFixedWidth(18);
-            il->setStyleSheet("color: #94a3b8; font-family: Monospace; font-size: 10px; border:none;");
+            il->setFixedWidth(16);
+            il->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
             double init_r = (default_re < 0.0) ? -(idx + 1.0) : default_re;
-            auto* re_e = makeDarkEntry(QString::number(init_r, 'g', 4), 50);
-            auto* im_e = makeDarkEntry("0", 50);
+            auto* re_e = makeDarkEntry(QString::number(init_r, 'g', 4), 48);
+            auto* im_e = makeDarkEntry("0", 48);
             hl->addWidget(il);
             hl->addWidget(re_e, 1);
             hl->addWidget(im_e, 1);

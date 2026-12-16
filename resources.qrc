@@ -1,6 +1,17 @@
-<!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/">
         <file>ezpz.svg</file>
+        <file>icons/block_diagram.svg</file>
+        <file>icons/fft.svg</file>
+        <file>icons/formula.svg</file>
+        <file>icons/routh_hurwitz.svg</file>
+        <file>icons/s_rl.svg</file>
+        <file>icons/timedomain.svg</file>
+        <file>icons/z_rl.svg</file>
+        <file>icons/bode_plot.svg</file>
+        <file>icons/calc.svg</file>
+        <file>icons/discrete.svg</file>
+        <file>icons/settings.svg</file>
+        <file>icons/update.svg</file>
     </qresource>
 </RCC>
