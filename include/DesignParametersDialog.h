@@ -1901,9 +1901,8 @@ public:
 
     QStackedWidget* sub_stack;
     QPushButton *tab_btn_fb, *tab_btn_synth, *tab_btn_comp;
-    QLabel* top_subtitle_lbl;
 
-    // Page 1: Feedback H(s) & Resulting T(s) Menu Widgets
+    // Page 0: Feedback H(s) & Resulting T(s)
     QCheckBox *fb_unity_chk, *fb_custom_chk;
     QCheckBox *ctrl_p_chk, *ctrl_pi_chk, *ctrl_pd_chk, *ctrl_pid_chk, *ctrl_none_chk;
     std::string active_ctrl_type = "None";
@@ -1922,7 +1921,7 @@ public:
     QLineEdit *num_t_sym_edit, *den_t_sym_edit, *num_t_eval_edit, *den_t_eval_edit;
     QLabel* cl_telemetry_lbl;
 
-    // Page 2: Keep (🔒) vs. Change (🔄) Synthesizer Widgets
+    // Page 1: Keep / Change Synthesizer
     std::map<std::string, QPushButton*> lock_btns;
     std::map<std::string, QLineEdit*> val_edits;
     std::map<std::string, QLabel*> solved_lbls;
@@ -1940,7 +1939,7 @@ public:
     MathFormulaWidget* formula_math_w;
     ConstraintMatrixAnalysis last_analysis;
 
-    // Page 3: Root Locus Lead / Lag / PD / PI Compensator Synthesizer Widgets
+    // Page 2: Lead / Lag Compensator Synthesizer
     QComboBox *comp_type_combo = nullptr, *comp_method_combo = nullptr;
     QLineEdit *comp_sd_re_edit = nullptr, *comp_sd_im_edit = nullptr;
     QLineEdit *comp_param_edit = nullptr;
@@ -1948,11 +1947,10 @@ public:
     MathFormulaWidget *comp_gc_math_w = nullptr, *comp_steps_math_w = nullptr;
     RootLocusCompensatorResult last_comp_res;
 
-    // Anchor: right below `RootLocusCompensatorResult last_comp_res;` (around line 1080)
+    // Page 3: Experimental Step & Bode Plot Identifier
     std::function<void()> onApplyIdentifiedPlant;
     QPushButton* tab_btn_id = nullptr;
 
-    // Page 4: Experimental Step & Bode Plot Identification Widgets
     QLineEdit *id_r0_edit = nullptr, *id_yss_edit = nullptr, *id_ypeak_edit = nullptr, *id_tval_edit = nullptr;
     QComboBox *id_tmode_combo = nullptr;
     QLineEdit *id_a1_edit = nullptr, *id_a0_edit = nullptr;
@@ -1984,42 +1982,44 @@ public:
           onApplyCompensator(std::move(comp_cb)), onRestoreUncompensated(std::move(restore_cb)),
           onApplyIdentifiedPlant(std::move(id_cb))
     {
-        setWindowTitle("Spec Synthesizer, Feedback H(s), Compensator & Plot Identifier");
-        resize(1160, 790);
+        setWindowTitle("Design Parameters & Synthesis");
+        resize(1140, 760);
         setStyleSheet(QString("QDialog { background-color: %1; }").arg(Theme::BG_WINDOW));
 
         auto* main_l = new QVBoxLayout(this);
-        main_l->setContentsMargins(14, 10, 14, 12);
-        main_l->setSpacing(8);
+        main_l->setContentsMargins(0, 0, 0, 0);
+        main_l->setSpacing(0);
 
-        // Top Header Bar with 4-Page Switcher
-        auto* hdr_card = makeCard();
-        auto* hdr_v = new QVBoxLayout(hdr_card);
-        hdr_v->setContentsMargins(12, 8, 12, 8);
-        hdr_v->setSpacing(4);
+        // Flush Top Header Strip with Underline Tab Switcher
+        auto* hdr_bar = new QFrame();
+        hdr_bar->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; }"
+        ).arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+        auto* hdr_top = new QHBoxLayout(hdr_bar);
+        hdr_top->setContentsMargins(14, 0, 14, 0);
+        hdr_top->setSpacing(2);
 
-        auto* hdr_top = new QHBoxLayout();
-        auto* main_title = new QLabel("Parameter Synthesizer, Compensator & Plot Identifier");
-        main_title->setStyleSheet(QString("color: %1; font-size: 15px; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
+        auto* main_title = new QLabel("DESIGN & SYNTHESIS");
+        main_title->setStyleSheet(QString(
+            "color: %1; font-size: 11px; font-weight: bold; letter-spacing: 0.8px; border: none; padding-right: 14px;"
+        ).arg(Theme::TEXT_MUTED));
 
-        tab_btn_fb    = new QPushButton("1. 🔁 Feedback H(s) & T(s)");
-        tab_btn_synth = new QPushButton("2. 🎛 Keep (🔒) vs. Change (🔄)");
-        tab_btn_comp  = new QPushButton("3. 📐 Lead / Lag Compensator");
-        tab_btn_id    = new QPushButton("4. 📈 Identify from Plot");
-        for (auto* b : {tab_btn_fb, tab_btn_synth, tab_btn_comp, tab_btn_id}) b->setCursor(Qt::PointingHandCursor);
+        tab_btn_fb    = new QPushButton("Feedback H(s) & T(s)");
+        tab_btn_synth = new QPushButton("Keep / Change Solver");
+        tab_btn_comp  = new QPushButton("Lead / Lag Compensator");
+        tab_btn_id    = new QPushButton("Identify from Plot");
+        for (auto* b : {tab_btn_fb, tab_btn_synth, tab_btn_comp, tab_btn_id}) {
+            b->setCursor(Qt::PointingHandCursor);
+            b->setFixedHeight(36);
+        }
 
         hdr_top->addWidget(main_title);
-        hdr_top->addStretch();
         hdr_top->addWidget(tab_btn_fb);
         hdr_top->addWidget(tab_btn_synth);
         hdr_top->addWidget(tab_btn_comp);
         hdr_top->addWidget(tab_btn_id);
-        hdr_v->addLayout(hdr_top);
-
-        top_subtitle_lbl = new QLabel();
-        top_subtitle_lbl->setStyleSheet(QString("color: %1; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        hdr_v->addWidget(top_subtitle_lbl);
-        main_l->addWidget(hdr_card);
+        hdr_top->addStretch(1);
+        main_l->addWidget(hdr_bar);
 
         sub_stack = new QStackedWidget(this);
         sub_stack->addWidget(buildFeedbackAndTransferFunctionPage()); // Page 0
@@ -2042,63 +2042,61 @@ public:
 
     void switchSubPage(int idx) {
         sub_stack->setCurrentIndex(idx);
-        QString active_ss = "QPushButton { background-color: #2563eb; color: #ffffff; border: 1px solid #38bdf8; border-radius: 5px; padding: 5px 11px; font-weight: bold; font-size: 11px; }";
-        QString idle_ss   = QString("QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 5px; padding: 5px 11px; font-weight: bold; font-size: 11px; }")
-                            .arg(Theme::BG_INPUT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT);
+        QString active_ss = QString(
+            "QPushButton { background-color: %1; color: %2; border: none; border-bottom: 2px solid %3; padding: 0px 14px; font-weight: bold; font-size: 11px; }"
+        ).arg(Theme::BG_PANEL, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS);
+        QString idle_ss = QString(
+            "QPushButton { background-color: transparent; color: %1; border: none; border-bottom: 2px solid transparent; padding: 0px 14px; font-weight: bold; font-size: 11px; }"
+            "QPushButton:hover { color: %2; background-color: %3; }"
+        ).arg(Theme::TEXT_MUTED, Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
+
         tab_btn_fb->setStyleSheet(idx == 0 ? active_ss : idle_ss);
         tab_btn_synth->setStyleSheet(idx == 1 ? active_ss : idle_ss);
         tab_btn_comp->setStyleSheet(idx == 2 ? active_ss : idle_ss);
         if (tab_btn_id) tab_btn_id->setStyleSheet(idx == 3 ? active_ss : idle_ss);
 
-        if (idx == 0) {
-            top_subtitle_lbl->setText("Feedback H(s) & Closed-Loop T(s) Menu: Enter Num_H(s) & Den_H(s) just like G(s), check P / PI / PD / PID, and inspect the resulting symbolic & numerical T(s)!");
-            refreshFeedbackPage();
-        } else if (idx == 1) {
-            top_subtitle_lbl->setText("Keep (🔒) vs. Change (🔄) Synthesizer: Lock fixed design specs, solve changed parameters, and click '▶ Show Calc' on any row to see how it is calculated.");
-            refreshEvaluation();
-        } else if (idx == 2) {
-            top_subtitle_lbl->setText("Root Locus Compensator Designer: Synthesize Lead, PD, Lag, or PI pole-zero compensators for Test Point s_d and overlay the compensated Root Locus against the dashed Ghost uncompensated locus!");
-            refreshCompensatorEvaluation();
-        } else {
-            top_subtitle_lbl->setText("Experimental Plot Identifier: Read values off a printed Step Response or Open-Loop Bode plot to solve %OS, Tr, Tp, Ts, e_ss, K-shift stability, and unknown plant parameters (K, τ)!");
-            refreshPlotIdentification();
-        }
+        if (idx == 0) refreshFeedbackPage();
+        else if (idx == 1) refreshEvaluation();
+        else if (idx == 2) refreshCompensatorEvaluation();
+        else refreshPlotIdentification();
     }
 
     QWidget* buildPlotIdentificationPage() {
         auto* page = new QWidget();
         auto* split = new QSplitter(Qt::Horizontal, page);
+        split->setHandleWidth(2);
+        split->setChildrenCollapsible(false);
         auto* root_l = new QHBoxLayout(page);
         root_l->setContentsMargins(0, 0, 0, 0);
         root_l->addWidget(split);
 
-        // LEFT CARD: Experimental Step-Response System Identification (Q1b–g)
+        auto mkLbl = [](const QString& t) {
+            auto* l = new QLabel(t);
+            l->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+            return l;
+        };
+        const QString combo_ss = QString(
+            "background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 5px; font-weight: bold; font-size: 10px;"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT);
+
+        // LEFT PANE: Experimental Step-Response System Identification
         auto* step_card = makeCard();
         auto* sl = new QVBoxLayout(step_card);
-        sl->setContentsMargins(12, 10, 12, 10);
-        sl->setSpacing(6);
+        sl->setContentsMargins(14, 12, 14, 12);
+        sl->setSpacing(8);
 
-        auto* s_hdr = new QLabel("1. Experimental Step-Response ID   c(t) ➔ Specs, T(s) & Plant (K, τ)");
-        s_hdr->setWordWrap(true);
-        s_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_PID));
-        sl->addWidget(s_hdr);
+        sl->addWidget(makeSectionHeader("Step-Response Identification  c(t) -> T(s) & Plant (K, τ)"));
 
         auto* sg = new QGridLayout();
         sg->setHorizontalSpacing(8);
-        sg->setVerticalSpacing(5);
-        auto mkLbl = [](const QString& t) {
-            auto* l = new QLabel(t);
-            l->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
-            return l;
-        };
+        sg->setVerticalSpacing(6);
 
         id_r0_edit    = makeDarkEntry("1.0", 65);
         id_yss_edit   = makeDarkEntry("0.9375", 65);
         id_ypeak_edit = makeDarkEntry("1.18", 65);
         id_tmode_combo = new QComboBox();
         id_tmode_combo->addItems({"Peak Time Tp (s):", "Settling Time Ts (s):"});
-        id_tmode_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
-                                      .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        id_tmode_combo->setStyleSheet(combo_ss);
         id_tval_edit  = makeDarkEntry("1.352", 65);
 
         sg->addWidget(mkLbl("Step Magnitude R₀:"), 0, 0); sg->addWidget(id_r0_edit,    0, 1);
@@ -2107,83 +2105,79 @@ public:
         sg->addWidget(id_tmode_combo,              1, 2); sg->addWidget(id_tval_edit,  1, 3);
         sl->addLayout(sg);
 
-        auto* pm_hdr = new QLabel("Unity-Feedback Plant Matcher:   G(s) = K / (τ·s² + a₁·s + a₀)");
-        pm_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        sl->addWidget(pm_hdr);
+        sl->addWidget(makeHairline());
+        sl->addWidget(makeSectionHeader("Unity-Feedback Plant Matcher  G(s) = K / (τs² + a₁s + a₀)"));
 
         auto* pg = new QHBoxLayout();
         id_a1_edit = makeDarkEntry("1.0", 60);
         id_a0_edit = makeDarkEntry("0.2", 60);
-        pg->addWidget(mkLbl("Known a₁ (coeff of s):"));
+        pg->addWidget(mkLbl("a₁ (s coeff):"));
         pg->addWidget(id_a1_edit);
-        pg->addSpacing(8);
-        pg->addWidget(mkLbl("Known a₀ (const term):"));
+        pg->addSpacing(10);
+        pg->addWidget(mkLbl("a₀ (const):"));
         pg->addWidget(id_a0_edit);
         pg->addStretch();
         sl->addLayout(pg);
 
         id_step_tf_math    = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
-        id_step_plant_math = new MathFormulaWidget("", QColor(Theme::ACCENT_PID),  QColor(Theme::BG_INPUT), 10);
+        id_step_plant_math = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 10);
         sl->addWidget(id_step_tf_math);
         sl->addWidget(id_step_plant_math);
 
         id_step_summary_lbl = new QLabel();
         id_step_summary_lbl->setWordWrap(true);
-        id_step_summary_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; font-weight: bold; padding: 8px; border-radius: 5px; border: 1px solid %3;")
-                                           .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        id_step_summary_lbl->setStyleSheet(QString(
+            "background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 8px 10px; border: none; border-left: 3px solid %3;"
+        ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS));
         sl->addWidget(id_step_summary_lbl);
 
-        id_load_plant_btn = makeActionBtn("✔ Load Identified G(s) into Suite (Unity FB, Kp=1) ➔", "#0b0e14", Theme::ACCENT_PID);
+        id_load_plant_btn = makeActionBtn("Load Identified G(s) into Suite (Unity FB, Kp=1)", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         sl->addWidget(id_load_plant_btn);
         sl->addStretch(1);
 
-        // RIGHT CARD: Experimental Open-Loop Bode Plot Analyzer (Q5a–d)
+        // RIGHT PANE: Experimental Open-Loop Bode Plot Analyzer
         auto* bode_card = makeCard();
         auto* bl = new QVBoxLayout(bode_card);
-        bl->setContentsMargins(12, 10, 12, 10);
-        bl->setSpacing(6);
+        bl->setContentsMargins(14, 12, 14, 12);
+        bl->setSpacing(8);
 
-        auto* b_hdr = new QLabel("2. Experimental Open-Loop Bode Analyzer   L(jω) ➔ Stability @ K, Ts & e_ss");
-        b_hdr->setWordWrap(true);
-        b_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_LOCUS));
-        bl->addWidget(b_hdr);
+        bl->addWidget(makeSectionHeader("Open-Loop Bode Analyzer  L(jω) -> Stability @ K, Ts & e_ss"));
 
         auto* bg = new QGridLayout();
         bg->setHorizontalSpacing(8);
-        bg->setVerticalSpacing(5);
+        bg->setVerticalSpacing(6);
 
         id_gm_edit   = makeDarkEntry("13.0", 60);
         id_pm_edit   = makeDarkEntry("37.0", 60);
         id_wmode_combo = new QComboBox();
         id_wmode_combo->addItems({"ω_gc (0 dB OL):", "ω_BW (-3 dB CL):", "ω (-7 dB OL Est):"});
-        id_wmode_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
-                                      .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        id_wmode_combo->setStyleSheet(combo_ss);
         id_wval_edit = makeDarkEntry("2.6", 60);
         id_knew_edit = makeDarkEntry("5.0", 60);
 
         id_type_combo = new QComboBox();
         id_type_combo->addItems({"Type 0 (0 dB/dec)", "Type 1 (-20 dB/dec)", "Type 2 (-40 dB/dec)"});
-        id_type_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 2px 4px; font-weight: bold; font-size: 10px;")
-                                     .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        id_type_combo->setStyleSheet(combo_ss);
         id_wlow_edit  = makeDarkEntry("0.01", 60);
         id_dblow_edit = makeDarkEntry("36.0", 60);
 
-        bg->addWidget(mkLbl("GM @ K=1 (dB):"),   0, 0); bg->addWidget(id_gm_edit,     0, 1);
-        bg->addWidget(mkLbl("PM φ_M @ K=1 (°):"),0, 2); bg->addWidget(id_pm_edit,     0, 3);
-        bg->addWidget(id_wmode_combo,            1, 0); bg->addWidget(id_wval_edit,   1, 1);
-        bg->addWidget(mkLbl("Test Gain K_new:"), 1, 2); bg->addWidget(id_knew_edit,   1, 3);
-        bg->addWidget(mkLbl("Low-ω Slope/Type:"),2, 0); bg->addWidget(id_type_combo,  2, 1);
-        bg->addWidget(mkLbl("Low ω (rad/s):"),   2, 2); bg->addWidget(id_wlow_edit,   2, 3);
-        bg->addWidget(mkLbl("Mag @ Low ω (dB):"),3, 0); bg->addWidget(id_dblow_edit,  3, 1);
+        bg->addWidget(mkLbl("GM @ K=1 (dB):"),    0, 0); bg->addWidget(id_gm_edit,     0, 1);
+        bg->addWidget(mkLbl("PM φ_M @ K=1 (°):"), 0, 2); bg->addWidget(id_pm_edit,     0, 3);
+        bg->addWidget(id_wmode_combo,             1, 0); bg->addWidget(id_wval_edit,   1, 1);
+        bg->addWidget(mkLbl("Test Gain K_new:"),  1, 2); bg->addWidget(id_knew_edit,   1, 3);
+        bg->addWidget(mkLbl("Low-ω Slope/Type:"), 2, 0); bg->addWidget(id_type_combo,  2, 1);
+        bg->addWidget(mkLbl("Low ω (rad/s):"),    2, 2); bg->addWidget(id_wlow_edit,   2, 3);
+        bg->addWidget(mkLbl("Mag @ Low ω (dB):"), 3, 0); bg->addWidget(id_dblow_edit,  3, 1);
         bl->addLayout(bg);
 
-        id_bode_math = new MathFormulaWidget("", QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_INPUT), 10);
+        id_bode_math = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
         bl->addWidget(id_bode_math);
 
         id_bode_summary_lbl = new QLabel();
         id_bode_summary_lbl->setWordWrap(true);
-        id_bode_summary_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; font-weight: bold; padding: 8px; border-radius: 5px; border: 1px solid %3;")
-                                           .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        id_bode_summary_lbl->setStyleSheet(QString(
+            "background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 8px 10px; border: none; border-left: 3px solid %3;"
+        ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS));
         bl->addWidget(id_bode_summary_lbl);
         bl->addStretch(1);
 
@@ -2222,7 +2216,6 @@ public:
     void refreshPlotIdentification() {
         if (!id_r0_edit) return;
 
-        // 1. Step-Response Identification
         double r0    = parseNumericInput(id_r0_edit->text().toStdString(), 1.0);
         double yss   = parseNumericInput(id_yss_edit->text().toStdString(), 0.9375);
         double ypk   = parseNumericInput(id_ypeak_edit->text().toStdString(), 1.18);
@@ -2275,22 +2268,21 @@ public:
                         PRECISION.fmt(tau_damp) + " \\;\\Rightarrow\\; G(s) = \\frac{" + PRECISION.fmt(k_final) + "}{" +
                         PRECISION.fmt(tau_damp) + "s^2 + " + PRECISION.fmt(a1) + "s + " + PRECISION.fmt(a0) + "}"));
 
-                    plant_lines = QString("\n• Solved Plant (K, τ) : K = %1   |   τ = %2  (ωn² cross-check τ = %3)")
+                    plant_lines = QString("\nSolved Plant (K, τ) : K = %1  |  τ = %2  (ωn² check: τ = %3)")
                         .arg(QString::fromStdString(PRECISION.fmt(k_final)))
                         .arg(QString::fromStdString(PRECISION.fmt(tau_damp)))
                         .arg(QString::fromStdString(PRECISION.fmt(tau_freq)));
                 }
             }
             if (!solved_id_plant_ok_) {
-                // Fallback: load closed-loop T(s) equivalent open-loop Type-1 if a0=0 and y_ss=R0
                 id_step_plant_math->setLatex("\\text{Check } a_1 > 0 \\text{ and } R_0 > y_{\\mathrm{ss}} \\text{ (if } a_0 > 0\\text{) to match } (K, \\tau)");
             }
             id_load_plant_btn->setEnabled(solved_id_plant_ok_);
 
             id_step_summary_lbl->setText(QString(
-                "• Overshoot & Error   : %OS = %1%   |   S.S.E. (R₀ − y_ss) = %2\n"
-                "• 2nd-Order Poles     : ζ = %3   |   ωn = %4 rad/s   (σd = %5, ωd = %6)\n"
-                "• Timing Estimates    : Tr (10–90%) ≈ %7 s   |   Tp ≈ %8 s   |   Ts (±2%) ≈ %9 s%10")
+                "Overshoot & Error   : %OS = %1%  |  S.S.E. (R₀ − y_ss) = %2\n"
+                "2nd-Order Poles     : ζ = %3  |  ωn = %4 rad/s  (σd = %5, ωd = %6)\n"
+                "Timing Estimates    : Tr (10–90%) ≈ %7 s  |  Tp ≈ %8 s  |  Ts (±2%) ≈ %9 s%10")
                 .arg(QString::fromStdString(PRECISION.fmt(os_pct)))
                 .arg(QString::fromStdString(PRECISION.fmt(sse)))
                 .arg(QString::fromStdString(PRECISION.fmt(zeta)))
@@ -2303,7 +2295,6 @@ public:
                 .arg(plant_lines));
         }
 
-        // 2. Open-Loop Bode Plot Analyzer (Q5a–d)
         double gm_db  = parseNumericInput(id_gm_edit->text().toStdString(), 13.0);
         double pm_deg = parseNumericInput(id_pm_edit->text().toStdString(), 37.0);
         double w_val  = std::max(1e-6, parseNumericInput(id_wval_edit->text().toStdString(), 2.6));
@@ -2329,18 +2320,18 @@ public:
         if (sys_type == 0) {
             double kp_s = mag_low;
             double ess_step = 1.0 / (1.0 + kp_s);
-            err_line = QString("• Type 0 Static Error : Kp = 10^(%1/20) = %2  ➔  Unit-Step e_ss = 1/(1+Kp) = %3")
+            err_line = QString("Type 0 Static Error : Kp = 10^(%1/20) = %2  ->  Step e_ss = 1/(1+Kp) = %3")
                 .arg(QString::fromStdString(PRECISION.fmt(db_low)))
                 .arg(QString::fromStdString(PRECISION.fmt(kp_s)))
                 .arg(QString::fromStdString(PRECISION.fmt(ess_step)));
         } else if (sys_type == 1) {
             double kv_s = w_low * mag_low;
-            err_line = QString("• Type 1 Static Error : Kv ≈ ω·10^(dB/20) = %1  ➔  Step e_ss = 0  |  Ramp e_ss = %2")
+            err_line = QString("Type 1 Static Error : Kv ≈ ω·10^(dB/20) = %1  ->  Step e_ss = 0  |  Ramp e_ss = %2")
                 .arg(QString::fromStdString(PRECISION.fmt(kv_s)))
                 .arg(QString::fromStdString(PRECISION.fmt(1.0 / std::max(kv_s, 1e-12))));
         } else {
             double ka_s = w_low * w_low * mag_low;
-            err_line = QString("• Type 2 Static Error : Ka ≈ ω²·10^(dB/20) = %1  ➔  Step/Ramp e_ss = 0  |  Parabola e_ss = %2")
+            err_line = QString("Type 2 Static Error : Ka ≈ ω²·10^(dB/20) = %1  ->  Step/Ramp e_ss = 0  |  Parabola e_ss = %2")
                 .arg(QString::fromStdString(PRECISION.fmt(ka_s)))
                 .arg(QString::fromStdString(PRECISION.fmt(1.0 / std::max(ka_s, 1e-12))));
         }
@@ -2352,9 +2343,9 @@ public:
             "\\;\\mathrm{dB} \\quad (K_{\\max} = " + PRECISION.fmt(k_crit) + ")"));
 
         id_bode_summary_lbl->setText(QString(
-            "• Stability @ K = %1  : %2  (20·log10(%1) = %3 dB %4 GM = %5 dB; K_crit = %6)\n"
-            "• Damping from φ_M    : ζ ≈ %7   |   %OS ≈ %8%   |   ωn ≈ %9 rad/s\n"
-            "• Step Timing (K=1)   : Ts (±2%) ≈ %10 s   |   Tp ≈ %11 s\n%12")
+            "Stability @ K = %1  : %2  (20·log10(%1) = %3 dB %4 GM = %5 dB; K_crit = %6)\n"
+            "Damping from φ_M    : ζ ≈ %7  |  %OS ≈ %8%  |  ωn ≈ %9 rad/s\n"
+            "Step Timing (K=1)   : Ts (±2%) ≈ %10 s  |  Tp ≈ %11 s\n%12")
             .arg(QString::fromStdString(PRECISION.fmt(k_new)))
             .arg(stab_verdict)
             .arg(QString::fromStdString(PRECISION.fmt(dk_db, true)))
@@ -2368,6 +2359,7 @@ public:
             .arg(QString::fromStdString(PRECISION.fmt(tp_bode)))
             .arg(err_line));
     }
+
 private:
     QPushButton* comp_apply_btn = nullptr;
 
@@ -2375,17 +2367,21 @@ private:
         auto* page = new QWidget();
         auto* vl = new QVBoxLayout(page);
         vl->setContentsMargins(0, 0, 0, 0);
-        vl->setSpacing(8);
+        vl->setSpacing(0);
 
-        // 1. Top Controls Card
+        const QString combo_ss = QString(
+            "background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 8px; font-weight: bold; font-size: 11px;"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT);
+
+        // 1. Top Controls Section
         auto* ctrl_card = makeCard();
         auto* cl = new QVBoxLayout(ctrl_card);
-        cl->setContentsMargins(12, 8, 12, 8);
-        cl->setSpacing(6);
+        cl->setContentsMargins(14, 10, 14, 10);
+        cl->setSpacing(8);
 
         auto* row1 = new QHBoxLayout();
-        auto* t_lbl = new QLabel("Compensator Type:");
-        t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
+        auto* t_lbl = new QLabel("Type:");
+        t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
         comp_type_combo = new QComboBox();
         comp_type_combo->addItems({
             "Lead Compensator   Gc(s) = Kc (s + zc) / (s + pc)   [Single Stage, Δθ > 0°]",
@@ -2394,19 +2390,17 @@ private:
             "Lag Compensator   Gc(s) = Kc (s + z_lag) / (s + p_lag)   [Boost Error Constant]",
             "Ideal PI Compensator   Gc(s) = Kc (s + zc) / s   [Pole at Origin s = 0]"
         });
-        comp_type_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 4px 8px; font-weight: bold; font-size: 11px;")
-                                       .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        comp_type_combo->setStyleSheet(combo_ss);
 
-        auto* m_lbl = new QLabel("Placement Method:");
-        m_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_PID));
+        auto* m_lbl = new QLabel("Method:");
+        m_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
         comp_method_combo = new QComboBox();
         comp_method_combo->addItems({
             "Angle Bisector Method (Min Kc / Max α)",
             "Cancel Slowest Real Plant Pole (zc = -p_plant)",
             "User-Specified Zero Location zc (s = -zc)"
         });
-        comp_method_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 4px 8px; font-weight: bold; font-size: 11px;")
-                                         .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
+        comp_method_combo->setStyleSheet(combo_ss);
 
         row1->addWidget(t_lbl);
         row1->addWidget(comp_type_combo, 1);
@@ -2416,20 +2410,20 @@ private:
         cl->addLayout(row1);
 
         auto* row2 = new QHBoxLayout();
-        auto* sd_lbl = new QLabel("Target Closed-Loop Pole  s_d = σ ± jωd :");
-        sd_lbl->setStyleSheet("color: #facc15; font-weight: bold; font-size: 11px; border:none;");
+        auto* sd_lbl = new QLabel("Target Pole s_d:");
+        sd_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
         auto* re_l = new QLabel("Real (σ):");
-        re_l->setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: bold; border:none;");
+        re_l->setStyleSheet(QString("color: %1; font-size: 11px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         comp_sd_re_edit = makeDarkEntry(QString::number(model->test_point.real(), 'g', 6), 75);
         auto* im_l = new QLabel("Imag (jωd):");
-        im_l->setStyleSheet("color: #94a3b8; font-size: 11px; font-weight: bold; border:none;");
+        im_l->setStyleSheet(QString("color: %1; font-size: 11px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         comp_sd_im_edit = makeDarkEntry(QString::number(std::abs(model->test_point.imag()) > 1e-4 ? std::abs(model->test_point.imag()) : 2.0, 'g', 6), 75);
 
-        auto* pull_tp_btn = makeActionBtn("📍 Pull Current Test Point s", Theme::TEXT_PRIMARY, Theme::BG_INPUT);
-        auto* pull_spec_btn = makeActionBtn("🎯 Pull from Locked (ζ, ωn)", Theme::ACCENT_ZERO, Theme::BG_INPUT);
+        auto* pull_tp_btn = makeActionBtn("Pull Test Point", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto* pull_spec_btn = makeActionBtn("Pull (ζ, ωn)", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
 
         comp_param_lbl = new QLabel("Custom Zero zc (s = -zc):");
-        comp_param_lbl->setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: bold; border:none;");
+        comp_param_lbl->setStyleSheet(QString("color: %1; font-size: 11px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
         comp_param_edit = makeDarkEntry("2.0", 65);
 
         row2->addWidget(sd_lbl);
@@ -2445,75 +2439,71 @@ private:
         cl->addLayout(row2);
 
         comp_def_lbl = new QLabel();
-        comp_def_lbl->setStyleSheet("color: #fde68a; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;");
+        comp_def_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
         cl->addWidget(comp_def_lbl);
         vl->addWidget(ctrl_card);
 
-        // 2. Synthesized Gc(s) & Step-by-Step Trigonometric Derivation Card (Compact Vertical Packing!)
+        // 2. Synthesized Gc(s) & Derivation Section
         auto* math_card = makeCard();
         math_card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
         auto* ml = new QVBoxLayout(math_card);
-        ml->setContentsMargins(12, 10, 12, 10);
+        ml->setContentsMargins(14, 12, 14, 12);
         ml->setSpacing(6);
 
-        auto* gc_hdr = new QLabel("1. SYNTHESIZED COMPENSATOR TRANSFER FUNCTION  Gc(s)  &  REQUIRED LOOP GAIN  Kc");
-        gc_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_PID));
-        comp_gc_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 12);
-
-        auto* st_hdr = new QLabel("2. STEP-BY-STEP GEOMETRIC & TRIGONOMETRIC SYNTHESIS AT  s_d");
-        st_hdr->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        comp_steps_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 11);
+        comp_gc_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 12);
+        comp_steps_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 11);
 
         comp_verdict_lbl = new QLabel();
         comp_verdict_lbl->setWordWrap(true);
-        comp_verdict_lbl->setStyleSheet("color: #a7f3d0; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;");
 
-        ml->addWidget(gc_hdr);
+        ml->addWidget(makeSectionHeader("Synthesized Compensator Gc(s) & Required Loop Gain Kc"));
         ml->addWidget(comp_gc_math_w);
         ml->addSpacing(6);
-        ml->addWidget(st_hdr);
+        ml->addWidget(makeSectionHeader("Geometric & Trigonometric Synthesis at s_d"));
         ml->addWidget(comp_steps_math_w);
         ml->addSpacing(6);
         ml->addWidget(comp_verdict_lbl);
         vl->addWidget(math_card);
-        vl->addStretch(1); // Pushes all spare dialog height below math_card so formulas stay tightly grouped!
+        vl->addStretch(1);
 
-        // 3. Bottom Action Bar: Apply with Ghost RL Overlay or Restore Uncompensated Plant
-        auto* act_card = makeCard();
-        auto* al = new QHBoxLayout(act_card);
-        al->setContentsMargins(12, 8, 12, 8);
+        // 3. Bottom Action Bar
+        auto* act_bar = new QFrame();
+        act_bar->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; }")
+                               .arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+        auto* al = new QHBoxLayout(act_bar);
+        al->setContentsMargins(14, 8, 14, 8);
 
-        auto* ghost_info = new QLabel("👻 Applying snapshots the uncompensated plant as a dashed Ghost Root Locus so you can compare both curves side-by-side.");
-        ghost_info->setStyleSheet("color: #94a3b8; font-size: 11px; border:none;");
+        auto* ghost_info = new QLabel("Applying pins the uncompensated plant as a dashed Ghost Root Locus for side-by-side comparison.");
+        ghost_info->setStyleSheet(QString("color: %1; font-size: 11px; border: none;").arg(Theme::TEXT_MUTED));
 
-        auto* restore_btn = makeActionBtn("↺ Restore Uncompensated Plant", "#f87171", Theme::BG_INPUT);
-        comp_apply_btn = makeActionBtn("✔ Apply Compensator & Pin Ghost RL ➔", "#0b0e14", Theme::ACCENT_PID);
+        auto* restore_btn = makeActionBtn("Restore Uncompensated", Theme::TEXT_SECONDARY, Theme::BG_PANEL);
+        comp_apply_btn = makeActionBtn("Apply Compensator", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
 
         al->addWidget(ghost_info, 1);
         al->addWidget(restore_btn);
         al->addSpacing(8);
         al->addWidget(comp_apply_btn);
-        vl->addWidget(act_card);
+        vl->addWidget(act_bar);
 
         // Connections
         connect(comp_type_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-            if (idx == 0 || idx == 1) { // Single Lead or 2-Stage Double Lead
-                comp_method_combo->setEnabled(idx == 0); // 2-Stage uses optimal Angle Bisector per stage
+            if (idx == 0 || idx == 1) {
+                comp_method_combo->setEnabled(idx == 0);
                 int m_idx = (idx == 0) ? comp_method_combo->currentIndex() : 0;
                 comp_param_lbl->setText("Custom Zero zc (s = -zc):");
                 comp_param_lbl->setVisible(idx == 0 && m_idx == 2);
                 comp_param_edit->setVisible(idx == 0 && m_idx == 2);
-            } else if (idx == 2) { // Ideal PD
+            } else if (idx == 2) {
                 comp_method_combo->setEnabled(false);
                 comp_param_lbl->setVisible(false);
                 comp_param_edit->setVisible(false);
-            } else if (idx == 3) { // Lag
+            } else if (idx == 3) {
                 comp_method_combo->setEnabled(false);
                 comp_param_lbl->setText("Error Boost Ratio β = z_lag/p_lag (>1):");
                 comp_param_edit->setText("5.0");
                 comp_param_lbl->setVisible(true);
                 comp_param_edit->setVisible(true);
-            } else { // Ideal PI
+            } else {
                 comp_method_combo->setEnabled(false);
                 comp_param_lbl->setText("PI Zero Location zc (s = -zc):");
                 comp_param_edit->setText("0.2");
@@ -2576,10 +2566,10 @@ private:
         auto loop_zeros = model->uncompensatedLoopZerosS();
         double loop_gain = model->uncompensatedLoopGainS();
         auto ev = evaluateTransferFunction(loop_poles, loop_zeros, sd, loop_gain);
-        double def_deg = computeAngleDeficiency(ev.angle_deg); // signed in [-180, 180]
+        double def_deg = computeAngleDeficiency(ev.angle_deg);
 
         comp_def_lbl->setText(QString(
-            "Uncompensated Evaluation @ s_d = %1 + j%2 :   ∠G(s_d)H(s_d) = %3°   •   |G(s_d)H(s_d)| = %4   •   Angle Deficiency Δθ = %5°")
+            "Uncompensated @ s_d = %1 + j%2  |  ∠G(s_d)H(s_d) = %3°  |  |G(s_d)H(s_d)| = %4  |  Angle Deficiency Δθ = %5°")
             .arg(QString::fromStdString(PRECISION.fmt(sig)))
             .arg(QString::fromStdString(PRECISION.fmt(wd)))
             .arg(QString::fromStdString(PRECISION.fmt(ev.angle_deg)))
@@ -2595,33 +2585,31 @@ private:
 
         if (sig >= -1e-5) {
             res.valid = false;
-            err_reason = "✖ Target pole s_d must lie strictly in the Left-Half Plane (Real σ < 0).";
+            err_reason = "Target pole s_d must lie strictly in the Left-Half Plane (Real σ < 0).";
         }
 
         int type_idx = comp_type_combo->currentIndex();
         int meth_idx = comp_method_combo->currentIndex();
         double param_v = std::max(1e-4, std::abs(parseNumericInput(comp_param_edit->text().toStdString(), 2.0)));
 
-        double psi_rad = std::atan2(wd, sig); // in (0, pi) when wd > 0
+        double psi_rad = std::atan2(wd, sig);
         double psi_deg = psi_rad * 180.0 / PI;
 
         if (res.valid && (type_idx == 0 || type_idx == 1 || type_idx == 2)) {
-            // Lead / 2-Stage Lead / Ideal PD all require positive phase lead (def_deg > 0) and wd > 0
             if (wd < 1e-4) {
                 res.valid = false;
-                err_reason = "✖ Lead / PD synthesis requires a complex target pole (Imag ω_d > 0).";
+                err_reason = "Lead / PD synthesis requires a complex target pole (Imag ω_d > 0).";
             } else if (def_deg <= 0.25) {
                 res.valid = false;
                 err_reason = (std::abs(def_deg) <= 0.25)
-                    ? "ℹ Target s_d already lies on the uncompensated Root Locus (Δθ ≈ 0°) — pure gain K suffices!"
-                    : "✖ Negative Angle Deficiency (Δθ = " + PRECISION.fmt(def_deg, true) +
+                    ? "Target s_d already lies on the uncompensated Root Locus (Δθ ≈ 0°) — pure gain K suffices."
+                    : "Negative Angle Deficiency (Δθ = " + PRECISION.fmt(def_deg, true) +
                       "° < 0°): phase lag is required here, not phase lead.";
             }
         }
 
         if (res.valid) {
             if (type_idx == 0) {
-                // 1-STAGE LEAD COMPENSATOR
                 res.comp_type = "Lead";
                 res.stages = 1;
                 res.has_zero = true;
@@ -2630,17 +2618,16 @@ private:
                 double phi_rad = phi_deg * PI / 180.0;
 
                 if (phi_deg > 70.0 && phi_deg < psi_deg - 0.5) {
-                    warn_note = "  [⚠ Δθ > 70° requires high pole ratio α; consider 2-Stage Double Lead]";
+                    warn_note = "  [Δθ > 70° requires high pole ratio α; consider 2-Stage Double Lead]";
                 }
 
                 if (meth_idx == 0) {
                     res.method_name = "Angle Bisector Method";
                     if (phi_deg >= psi_deg - 0.5) {
                         res.valid = false;
-                        err_reason = "✖ Infeasible for 1-Stage LHP Lead: Δθ = " + PRECISION.fmt(phi_deg) +
+                        err_reason = "Infeasible for 1-Stage LHP Lead: Δθ = " + PRECISION.fmt(phi_deg) +
                                      "° ≥ ψ = " + PRECISION.fmt(psi_deg) +
-                                     "° (any LHP zero/pole pair has max phase < ψ, else z_c is forced into the RHP!). "
-                                     "Select '2-Stage Double Lead' above.";
+                                     "° (any LHP zero/pole pair has max phase < ψ). Select '2-Stage Double Lead'.";
                     } else {
                         double theta_p = 0.5 * (psi_rad - phi_rad);
                         double theta_z = 0.5 * (psi_rad + phi_rad);
@@ -2663,17 +2650,17 @@ private:
                     }
                     if (p_cancel < 0.0) {
                         res.valid = false;
-                        err_reason = "✖ Pole-Cancellation unavailable: Plant G(s) has no negative real poles (excluding s = 0) to cancel.";
+                        err_reason = "Pole-Cancellation unavailable: Plant G(s) has no negative real poles (excluding s = 0) to cancel.";
                     } else {
                         res.z_c = p_cancel;
                         double theta_z = std::atan2(wd, sig + res.z_c);
                         double theta_z_deg = theta_z * 180.0 / PI;
                         if (phi_deg >= theta_z_deg - 0.5) {
                             res.valid = false;
-                            err_reason = "✖ Infeasible Pole-Cancellation: cancelling s = -" + PRECISION.fmt(res.z_c) +
+                            err_reason = "Infeasible Pole-Cancellation: cancelling s = -" + PRECISION.fmt(res.z_c) +
                                          " only gives θ_z = " + PRECISION.fmt(theta_z_deg) +
                                          "°, which cannot supply Δθ = " + PRECISION.fmt(phi_deg) +
-                                         "° with any finite LHP pole! Use Angle Bisector or 2-Stage Double Lead.";
+                                         "°. Use Angle Bisector or 2-Stage Double Lead.";
                         } else {
                             double theta_p = theta_z - phi_rad;
                             res.p_c = -sig + wd / std::tan(theta_p);
@@ -2691,10 +2678,10 @@ private:
                     double theta_z_deg = theta_z * 180.0 / PI;
                     if (phi_deg >= theta_z_deg - 0.5) {
                         res.valid = false;
-                        err_reason = "✖ Infeasible User Zero z_c = " + PRECISION.fmt(res.z_c) +
+                        err_reason = "Infeasible User Zero z_c = " + PRECISION.fmt(res.z_c) +
                                      ": zero angle θ_z = " + PRECISION.fmt(theta_z_deg) +
                                      "° ≤ required Δθ = " + PRECISION.fmt(phi_deg) +
-                                     "° (move zero closer to origin / decrease z_c so θ_z > Δθ).";
+                                     "° (decrease z_c so θ_z > Δθ).";
                     } else {
                         double theta_p = theta_z - phi_rad;
                         res.p_c = -sig + wd / std::tan(theta_p);
@@ -2706,7 +2693,6 @@ private:
                     }
                 }
             } else if (type_idx == 1) {
-                // 2-STAGE CASCADED DOUBLE LEAD: Gc(s) = Kc * ((s + zc)/(s + pc))^2
                 res.comp_type = "DoubleLead";
                 res.stages = 2;
                 res.method_name = "2-Stage Cascaded Angle Bisector";
@@ -2717,7 +2703,7 @@ private:
 
                 if (half_phi_deg >= psi_deg - 0.5) {
                     res.valid = false;
-                    err_reason = "✖ Infeasible even for 2-Stage Lead: Δθ/2 = " + PRECISION.fmt(half_phi_deg) +
+                    err_reason = "Infeasible even for 2-Stage Lead: Δθ/2 = " + PRECISION.fmt(half_phi_deg) +
                                  "° ≥ ψ = " + PRECISION.fmt(psi_deg) + "°.";
                 } else {
                     double theta_p = 0.5 * (psi_rad - half_phi_rad);
@@ -2732,7 +2718,6 @@ private:
                         "z_c = " + PRECISION.fmt(res.z_c) + ", \\; p_c = " + PRECISION.fmt(res.p_c);
                 }
             } else if (type_idx == 2) {
-                // IDEAL PD COMPENSATOR: Gc(s) = Kc (s + zc)
                 res.comp_type = "PD";
                 res.stages = 1;
                 res.method_name = "Exact Angle Deficiency Zero Placement";
@@ -2742,10 +2727,10 @@ private:
                 double phi_rad = phi_deg * PI / 180.0;
                 if (phi_deg >= psi_deg - 0.2) {
                     res.valid = false;
-                    err_reason = "✖ Infeasible for Minimum-Phase Ideal PD: Δθ = " + PRECISION.fmt(phi_deg) +
+                    err_reason = "Infeasible for Minimum-Phase Ideal PD: Δθ = " + PRECISION.fmt(phi_deg) +
                                  "° ≥ ψ = " + PRECISION.fmt(psi_deg) +
-                                 "° (a single LHP zero s = -z_c with z_c > 0 can contribute at most ψ = " +
-                                 PRECISION.fmt(psi_deg) + "°!). Use 2-Stage Double Lead instead.";
+                                 "° (a single LHP zero can contribute at most ψ = " +
+                                 PRECISION.fmt(psi_deg) + "°). Use 2-Stage Double Lead.";
                 } else {
                     res.z_c = -sig + wd / std::tan(phi_rad);
                     res.p_c = 0.0;
@@ -2754,7 +2739,6 @@ private:
                         "z_c = -\\sigma_d + \\frac{\\omega_d}{\\tan(\\Delta\\theta)} = " + PRECISION.fmt(res.z_c);
                 }
             } else if (type_idx == 3) {
-                // LAG COMPENSATOR: Gc(s) = Kc (s + z_lag) / (s + p_lag)
                 res.comp_type = "Lag";
                 res.stages = 1;
                 res.method_name = "Small-Angle Origin Placement (z_lag = |σ_d|/10)";
@@ -2770,7 +2754,6 @@ private:
                     "p_{\\mathrm{lag}} = \\frac{z_{\\mathrm{lag}}}{\\beta} = " + PRECISION.fmt(res.p_c) + " \\quad "
                     "(\\Delta\\theta_{\\mathrm{lag}} = " + PRECISION.fmt(lag_ang) + "^\\circ)";
             } else {
-                // IDEAL PI COMPENSATOR: Gc(s) = Kc (s + zc) / s
                 res.comp_type = "PI";
                 res.stages = 1;
                 res.method_name = "Integrator at s = 0 + Nearby Zero s = -z_c";
@@ -2792,14 +2775,15 @@ private:
             res.summary_text = err_reason;
             comp_gc_math_w->setLatex(QString::fromStdString(res.gc_latex));
             comp_steps_math_w->setLatex(QString::fromStdString(res.steps_latex));
-            comp_verdict_lbl->setStyleSheet("color: #f87171; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;");
+            comp_verdict_lbl->setStyleSheet(QString(
+                "background-color: %1; color: %2; border: none; border-left: 3px solid %3; padding: 6px 10px; font-family: Monospace; font-size: 11px; font-weight: bold;"
+            ).arg(Theme::BG_PANEL_ALT, Theme::BANNER_ERR_FG, Theme::BANNER_ERR_BD));
             comp_verdict_lbl->setText(QString::fromStdString(res.summary_text));
             if (comp_apply_btn) comp_apply_btn->setEnabled(false);
             last_comp_res = res;
             return;
         }
 
-        // Compute compensated magnitude & required loop gain Kc at s_d
         std::vector<Complex> comp_poles = loop_poles;
         std::vector<Complex> comp_zeros = loop_zeros;
         for (int s = 0; s < res.stages; ++s) {
@@ -2821,15 +2805,17 @@ private:
         }
 
         double new_def = computeAngleDeficiency(ev_comp.angle_deg);
-        res.summary_text = "✔ Compensated Loop @ s_d:  ∠Gc(s_d)G(s_d)H(s_d) = " + PRECISION.fmt(ev_comp.angle_deg) +
-                           "°  (|Δθ| = " + PRECISION.fmt(std::abs(new_def)) + "°)  •  Required Gain Kc = " +
+        res.summary_text = "Compensated Loop @ s_d:  ∠Gc(s_d)G(s_d)H(s_d) = " + PRECISION.fmt(ev_comp.angle_deg) +
+                           "°  (|Δθ| = " + PRECISION.fmt(std::abs(new_def)) + "°)  |  Required Gain Kc = " +
                            PRECISION.fmt(res.k_c) + warn_note;
 
         comp_gc_math_w->setLatex(QString::fromStdString(res.gc_latex));
         comp_steps_math_w->setLatex(QString::fromStdString(res.steps_latex));
-        comp_verdict_lbl->setStyleSheet(warn_note.empty()
-            ? "color: #a7f3d0; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;"
-            : "color: #fde68a; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;");
+        comp_verdict_lbl->setStyleSheet(QString(
+            "background-color: %1; color: %2; border: none; border-left: 3px solid %3; padding: 6px 10px; font-family: Monospace; font-size: 11px; font-weight: bold;"
+        ).arg(Theme::BG_PANEL_ALT,
+              warn_note.empty() ? Theme::BANNER_OK_FG : Theme::BANNER_WARN_FG,
+              warn_note.empty() ? Theme::BANNER_OK_BD : Theme::BANNER_WARN_BD));
         comp_verdict_lbl->setText(QString::fromStdString(res.summary_text));
         if (comp_apply_btn) comp_apply_btn->setEnabled(true);
         last_comp_res = res;
@@ -2839,26 +2825,27 @@ private:
         auto* page = new QWidget();
         auto* pv = new QVBoxLayout(page);
         pv->setContentsMargins(0, 0, 0, 0);
-        pv->setSpacing(8);
+        pv->setSpacing(0);
 
         auto* top_card = makeCard();
         auto* top_v = new QVBoxLayout(top_card);
-        top_v->setContentsMargins(10, 6, 10, 6);
+        top_v->setContentsMargins(14, 8, 14, 8);
         top_v->setSpacing(6);
 
         // Row 1: Feedback Path Mode
         auto* fb_row = new QHBoxLayout();
-        auto* fb_lbl = new QLabel("Feedback Path Mode:");
-        fb_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
+        auto* fb_lbl = new QLabel("Feedback:");
+        fb_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_MUTED));
 
-        fb_unity_chk  = new QCheckBox("Unity Feedback H(s) = 1");
-        fb_custom_chk = new QCheckBox("Custom Non-Unity Feedback H(s) = Kh · Num_H(s) / Den_H(s)");
+        fb_unity_chk  = new QCheckBox("Unity H(s) = 1");
+        fb_custom_chk = new QCheckBox("Custom H(s) = Kh · Num_H(s) / Den_H(s)");
         fb_unity_chk->setChecked(model->unity_feedback_s);
         fb_custom_chk->setChecked(!model->unity_feedback_s);
-        fb_unity_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px;").arg(Theme::ACCENT_PID));
-        fb_custom_chk->setStyleSheet("color: #c084fc; font-weight: bold; font-size: 11px;");
+        for (auto* cb : {fb_unity_chk, fb_custom_chk}) {
+            cb->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px;").arg(Theme::TEXT_PRIMARY));
+        }
 
-        auto* reset_h_btn = makeActionBtn("Reset H(s) to Unity (1)", Theme::TEXT_PRIMARY, Theme::BG_INPUT);
+        auto* reset_h_btn = makeActionBtn("Reset H(s) = 1", Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
         fb_row->addWidget(fb_lbl);
         fb_row->addSpacing(8);
         fb_row->addWidget(fb_unity_chk);
@@ -2870,14 +2857,14 @@ private:
 
         // Row 2: Controller Type C(s) & Gains
         auto* ctrl_row = new QHBoxLayout();
-        auto* ctrl_lbl = new QLabel("Controller Type C(s):");
-        ctrl_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_PID));
+        auto* ctrl_lbl = new QLabel("Controller:");
+        ctrl_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_MUTED));
 
-        ctrl_p_chk    = new QCheckBox("P   [Kp]");
-        ctrl_pi_chk   = new QCheckBox("PI   [Kp + Ki/s]");
-        ctrl_pd_chk   = new QCheckBox("PD   [Kp + Kd·s]");
-        ctrl_pid_chk  = new QCheckBox("PID   [Kp + Ki/s + Kd·s]");
-        ctrl_none_chk = new QCheckBox("None   [C(s)=1]");
+        ctrl_p_chk    = new QCheckBox("P");
+        ctrl_pi_chk   = new QCheckBox("PI");
+        ctrl_pd_chk   = new QCheckBox("PD");
+        ctrl_pid_chk  = new QCheckBox("PID");
+        ctrl_none_chk = new QCheckBox("None (C=1)");
 
         active_ctrl_type = !model->pid_enabled ? "None" :
             ((std::abs(model->ki) > 1e-7 && std::abs(model->kd) > 1e-7) ? "PID" :
@@ -2887,12 +2874,14 @@ private:
             cb->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px;").arg(Theme::TEXT_PRIMARY));
         }
 
-        fb_kp_lbl = new QLabel("Kp:"); fb_kp_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        fb_kp_edit = makeDarkEntry(QString::number(model->kp, 'g', 4), 52);
-        fb_ki_lbl = new QLabel("Ki:"); fb_ki_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        fb_ki_edit = makeDarkEntry(QString::number(model->ki, 'g', 4), 52);
-        fb_kd_lbl = new QLabel("Kd:"); fb_kd_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        fb_kd_edit = makeDarkEntry(QString::number(model->kd, 'g', 4), 52);
+        auto mkGainLbl = [](const QString& t) {
+            auto* l = new QLabel(t);
+            l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_MUTED));
+            return l;
+        };
+        fb_kp_lbl = mkGainLbl("Kp:"); fb_kp_edit = makeDarkEntry(QString::number(model->kp, 'g', 4), 52);
+        fb_ki_lbl = mkGainLbl("Ki:"); fb_ki_edit = makeDarkEntry(QString::number(model->ki, 'g', 4), 52);
+        fb_kd_lbl = mkGainLbl("Kd:"); fb_kd_edit = makeDarkEntry(QString::number(model->kd, 'g', 4), 52);
 
         ctrl_row->addWidget(ctrl_lbl);
         ctrl_row->addSpacing(6);
@@ -2909,46 +2898,52 @@ private:
         pv->addWidget(top_card);
 
         auto* split = new QSplitter(Qt::Horizontal);
+        split->setHandleWidth(2);
+        split->setChildrenCollapsible(false);
         pv->addWidget(split, 1);
+
+        auto mkMonoLbl = [](const QString& t) {
+            auto* l = new QLabel(t);
+            l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+            return l;
+        };
 
         // Left Column
         auto* left_w = new QWidget();
+        left_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
         auto* left_v = new QVBoxLayout(left_w);
-        left_v->setContentsMargins(0, 0, 4, 0);
-        left_v->setSpacing(6);
+        left_v->setContentsMargins(0, 0, 0, 0);
+        left_v->setSpacing(0);
 
-        // 1. Feedback Path H(s) Card
+        // 1. Feedback Path H(s)
         auto* h_card = makeCard();
         auto* h_l = new QVBoxLayout(h_card);
-        h_l->setContentsMargins(10, 6, 10, 6);
+        h_l->setContentsMargins(12, 8, 12, 8);
+        h_l->setSpacing(6);
+
         auto* h_hdr = new QHBoxLayout();
-        auto* h_title = new QLabel("Feedback Path  H(s) = Kh · Num_H(s) / Den_H(s)");
-        h_title->setStyleSheet("color: #c084fc; font-weight: bold; font-size: 11px; border:none;");
-        auto* solve_h_btn = makeActionBtn("Solve & Apply H(s) ➔", "#0b0e14", Theme::ACCENT_PID);
-        h_hdr->addWidget(h_title); h_hdr->addStretch(); h_hdr->addWidget(solve_h_btn);
+        auto* solve_h_btn = makeActionBtn("Apply H(s)", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        h_hdr->addWidget(makeSectionHeader("Feedback Path  H(s) = Kh · Num_H(s) / Den_H(s)"));
+        h_hdr->addStretch();
+        h_hdr->addWidget(solve_h_btn);
         h_l->addLayout(h_hdr);
 
         auto* h_grid = new QHBoxLayout();
-        auto* nh_lbl = new QLabel("Num_H(s):"); nh_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
         num_h_edit = makeDarkEntry(QString::fromStdString(model->h_num_str));
-        auto* dh_lbl = new QLabel("Den_H(s):"); dh_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_POLE));
         den_h_edit = makeDarkEntry(QString::fromStdString(model->h_den_str));
-        auto* kh_lbl = new QLabel("Kh:"); kh_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-weight: bold; border:none;");
         kh_edit = makeDarkEntry(QString::number(model->h_gain, 'g', 4), 48);
-        h_grid->addWidget(nh_lbl); h_grid->addWidget(num_h_edit, 1);
-        h_grid->addWidget(dh_lbl); h_grid->addWidget(den_h_edit, 1);
-        h_grid->addWidget(kh_lbl); h_grid->addWidget(kh_edit);
+        h_grid->addWidget(mkMonoLbl("Num_H:")); h_grid->addWidget(num_h_edit, 1);
+        h_grid->addWidget(mkMonoLbl("Den_H:")); h_grid->addWidget(den_h_edit, 1);
+        h_grid->addWidget(mkMonoLbl("Kh:"));    h_grid->addWidget(kh_edit);
         h_l->addLayout(h_grid);
 
-        h_status_lbl = new QLabel("✔ H(s) Solved");
-        h_status_lbl->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
+        h_status_lbl = new QLabel("");
+        h_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
         h_l->addWidget(h_status_lbl);
 
-        h_math_w = new MathFormulaWidget("", QColor("#c084fc"), QColor(Theme::BG_INPUT), 10);
+        h_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 10);
         h_l->addWidget(h_math_w);
-        left_v->addWidget(h_card);
 
-        // 2. H(s) Poles & Zeros Cards
         auto* hpz_row = new QHBoxLayout();
         h_poles_card = new PoleZeroEditorCard("H(s) Poles (×)", Theme::ACCENT_POLE, -1.0);
         h_zeros_card = new PoleZeroEditorCard("H(s) Zeros (○)", Theme::ACCENT_ZERO, -2.0);
@@ -2957,103 +2952,98 @@ private:
         h_poles_card->syncHeightWithPeer();
         hpz_row->addWidget(h_poles_card, 1);
         hpz_row->addWidget(h_zeros_card, 1);
-        left_v->addLayout(hpz_row);
+        h_l->addLayout(hpz_row);
+        left_v->addWidget(h_card);
 
-        // 3. Forward Plant G(s) (Synced) Card
+        // 2. Forward Plant G(s)
         auto* g_card = makeCard();
         auto* g_l = new QVBoxLayout(g_card);
-        g_l->setContentsMargins(10, 6, 10, 6);
+        g_l->setContentsMargins(12, 8, 12, 8);
+        g_l->setSpacing(6);
+
         auto* g_hdr = new QHBoxLayout();
-        auto* g_title = new QLabel("Forward Plant  G(s) = K · Num_G(s) / Den_G(s)  (Synced)");
-        g_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        auto* upd_g_btn = makeActionBtn("Update G(s) ➔", "#0b0e14", Theme::ACCENT_PID);
-        g_hdr->addWidget(g_title); g_hdr->addStretch(); g_hdr->addWidget(upd_g_btn);
+        auto* upd_g_btn = makeActionBtn("Update G(s)", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        g_hdr->addWidget(makeSectionHeader("Forward Plant  G(s) = K · Num_G(s) / Den_G(s)"));
+        g_hdr->addStretch();
+        g_hdr->addWidget(upd_g_btn);
         g_l->addLayout(g_hdr);
 
         auto* g_grid = new QHBoxLayout();
-        auto* ng_lbl = new QLabel("Num_G(s):"); ng_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
         num_g_edit = makeDarkEntry(QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s")));
-        auto* dg_lbl = new QLabel("Den_G(s):"); dg_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_POLE));
         den_g_edit = makeDarkEntry(QString::fromStdString(formatPolynomialFromRoots(model->poles, "s")));
-        auto* kg_lbl = new QLabel("K:"); kg_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-weight: bold; border:none;");
         kg_edit = makeDarkEntry(QString::number(model->plant_gain, 'g', 4), 48);
-        g_grid->addWidget(ng_lbl); g_grid->addWidget(num_g_edit, 1);
-        g_grid->addWidget(dg_lbl); g_grid->addWidget(den_g_edit, 1);
-        g_grid->addWidget(kg_lbl); g_grid->addWidget(kg_edit);
+        g_grid->addWidget(mkMonoLbl("Num_G:")); g_grid->addWidget(num_g_edit, 1);
+        g_grid->addWidget(mkMonoLbl("Den_G:")); g_grid->addWidget(den_g_edit, 1);
+        g_grid->addWidget(mkMonoLbl("K:"));     g_grid->addWidget(kg_edit);
         g_l->addLayout(g_grid);
 
         g_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
-        c_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 10);
+        c_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 10);
         g_l->addWidget(g_math_w);
         g_l->addWidget(c_math_w);
         left_v->addWidget(g_card);
+        left_v->addStretch(1);
 
-        // Right Column: Resulting Closed-Loop Transfer Function T(s) = Y(s)/R(s)
-        auto* right_card = makeCard();
-        auto* right_v = new QVBoxLayout(right_card);
-        right_v->setContentsMargins(12, 8, 12, 8);
-        right_v->setSpacing(8);
+        // Right Column: Resulting Closed-Loop T(s)
+        auto* right_w = new QWidget();
+        right_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
+        auto* right_v = new QVBoxLayout(right_w);
+        right_v->setContentsMargins(0, 0, 0, 0);
+        right_v->setSpacing(0);
 
-        auto* r_title = new QLabel("Resulting Closed-Loop Transfer Function  T(s) = Y(s) / R(s)");
-        r_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::ACCENT_PID));
-        right_v->addWidget(r_title);
-
-        // Box 1: Symbolic Closed-Loop T(s)
+        // Section 1: Symbolic T(s)
         auto* sym_box = makeCard();
-        sym_box->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid #a855f7; border-radius: 6px; }").arg(Theme::BG_INPUT));
         auto* sym_l = new QVBoxLayout(sym_box);
-        auto* sym_t = new QLabel("1. SYMBOLIC CLOSED-LOOP T(s)  (In Terms of Selected Controller Gains Kp, Ki, Kd)");
-        sym_t->setStyleSheet("color: #c084fc; font-weight: bold; font-size: 10px; border:none;");
-        t_sym_math_w = new MathFormulaWidget("", QColor("#c084fc"), QColor(Theme::BG_INPUT), 11);
-        sym_l->addWidget(sym_t);
+        sym_l->setContentsMargins(14, 10, 14, 10);
+        sym_l->setSpacing(6);
+        t_sym_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 11);
+        sym_l->addWidget(makeSectionHeader("Symbolic Closed-Loop T(s) = Y(s) / R(s)"));
         sym_l->addWidget(t_sym_math_w);
 
         auto* sym_grid = new QGridLayout();
-        auto* nts_l = new QLabel("Num_T(s):"); nts_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
         num_t_sym_edit = makeDarkEntry(); num_t_sym_edit->setReadOnly(true);
-        auto* dts_l = new QLabel("Den_T(s):"); dts_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_POLE));
         den_t_sym_edit = makeDarkEntry(); den_t_sym_edit->setReadOnly(true);
-        sym_grid->addWidget(nts_l, 0, 0); sym_grid->addWidget(num_t_sym_edit, 0, 1);
-        sym_grid->addWidget(dts_l, 1, 0); sym_grid->addWidget(den_t_sym_edit, 1, 1);
+        sym_grid->addWidget(mkMonoLbl("Num_T(s):"), 0, 0); sym_grid->addWidget(num_t_sym_edit, 0, 1);
+        sym_grid->addWidget(mkMonoLbl("Den_T(s):"), 1, 0); sym_grid->addWidget(den_t_sym_edit, 1, 1);
         sym_l->addLayout(sym_grid);
         right_v->addWidget(sym_box);
 
-        // Box 2: Evaluated Numerical Closed-Loop T(s)
+        // Section 2: Evaluated Numerical T(s)
         auto* ev_box = makeCard();
-        ev_box->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 6px; }").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
         auto* ev_l = new QVBoxLayout(ev_box);
-        auto* ev_t = new QLabel("2. EVALUATED NUMERICAL CLOSED-LOOP T(s)  (With Current Kp, Ki, Kd Values Plugged In)");
-        ev_t->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; border:none;").arg(Theme::ACCENT_ZERO));
-        t_eval_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 11);
-        ev_l->addWidget(ev_t);
+        ev_l->setContentsMargins(14, 10, 14, 10);
+        ev_l->setSpacing(6);
+        t_eval_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 11);
+        ev_l->addWidget(makeSectionHeader("Evaluated Numerical Closed-Loop T(s)"));
         ev_l->addWidget(t_eval_math_w);
 
         auto* ev_grid = new QGridLayout();
-        auto* nte_l = new QLabel("Eval Num_T(s):"); nte_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
         num_t_eval_edit = makeDarkEntry(); num_t_eval_edit->setReadOnly(true);
-        auto* dte_l = new QLabel("Eval Den_T(s):"); dte_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_POLE));
         den_t_eval_edit = makeDarkEntry(); den_t_eval_edit->setReadOnly(true);
-        ev_grid->addWidget(nte_l, 0, 0); ev_grid->addWidget(num_t_eval_edit, 0, 1);
-        ev_grid->addWidget(dte_l, 1, 0); ev_grid->addWidget(den_t_eval_edit, 1, 1);
+        ev_grid->addWidget(mkMonoLbl("Eval Num:"), 0, 0); ev_grid->addWidget(num_t_eval_edit, 0, 1);
+        ev_grid->addWidget(mkMonoLbl("Eval Den:"), 1, 0); ev_grid->addWidget(den_t_eval_edit, 1, 1);
         ev_l->addLayout(ev_grid);
         right_v->addWidget(ev_box);
 
-        // Box 3: Open-Loop Return Ratio L(s) & Closed-Loop Poles/Zeros
+        // Section 3: Open-Loop Return Ratio L(s) & Telemetry
         auto* ol_box = makeCard();
-        ol_box->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 6px; }").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
         auto* ol_l = new QVBoxLayout(ol_box);
-        auto* ol_t = new QLabel("3. OPEN-LOOP RETURN RATIO  L(s) = C(s)G(s)H(s)  &  CLOSED-LOOP POLES / ZEROS");
-        ol_t->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
-        l_open_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 11);
+        ol_l->setContentsMargins(14, 10, 14, 10);
+        ol_l->setSpacing(6);
+        l_open_math_w = new MathFormulaWidget("", QColor(Theme::TEXT_PRIMARY), QColor(Theme::BG_INPUT), 11);
         cl_telemetry_lbl = new QLabel();
-        cl_telemetry_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        ol_l->addWidget(ol_t);
+        cl_telemetry_lbl->setWordWrap(true);
+        cl_telemetry_lbl->setStyleSheet(QString(
+            "background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 8px 10px; border: none; border-left: 3px solid %3;"
+        ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS));
+        ol_l->addWidget(makeSectionHeader("Open-Loop Return Ratio L(s) & Closed-Loop Poles"));
         ol_l->addWidget(l_open_math_w);
         ol_l->addWidget(cl_telemetry_lbl);
+        ol_l->addStretch(1);
         right_v->addWidget(ol_box, 1);
 
         split->addWidget(left_w);
-        split->addWidget(right_card);
+        split->addWidget(right_w);
         split->setStretchFactor(0, 5);
         split->setStretchFactor(1, 6);
 
@@ -3125,7 +3115,7 @@ private:
                 refreshFeedbackPage();
                 model->notify("feedback_dlg");
             } catch (const std::exception& e) {
-                h_status_lbl->setText(QString("⚠ H(s) Error: %1").arg(e.what()));
+                h_status_lbl->setText(QString("H(s) Error: %1").arg(e.what()));
             }
         };
         connect(solve_h_btn, &QPushButton::clicked, this, applyHPoly);
@@ -3175,43 +3165,42 @@ private:
         auto* page = new QWidget();
         auto* main_l = new QVBoxLayout(page);
         main_l->setContentsMargins(0, 0, 0, 0);
-        main_l->setSpacing(8);
+        main_l->setSpacing(0);
 
         auto* preset_card = makeCard();
         auto* pr_v = new QVBoxLayout(preset_card);
-        pr_v->setContentsMargins(10, 6, 10, 6);
+        pr_v->setContentsMargins(14, 8, 14, 8);
         pr_v->setSpacing(6);
 
-        auto* pr_top = new QHBoxLayout();
-        auto* pr_lbl = new QLabel("Quick Setup:");
-        pr_lbl->setStyleSheet("color: #94a3b8; font-weight: bold; font-size: 10px; border:none;");
+        auto* pr_top = new FlowLayout(nullptr, 0, 6, 4);
+        auto* pr_lbl = new QLabel("Presets:");
+        pr_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
         pr_top->addWidget(pr_lbl);
 
         for (const auto& [btn_txt, pat] : std::vector<std::pair<QString, std::string>>{
-            {"P: Change Kp (%OS)", "p_os"},
-            {"PD: Keep Kp, Change Kd (%OS)", "pd_kd"},
-            {"PD: Keep Kd, Change Kp (%OS)", "pd_kp"},
-            {"PD: Change Kp & Kd (%OS + Ts)", "pd_both"},
-            {"PI: Keep Kp, Change Ki (%OS)", "pi_ki"},
-            {"PID: Change Kp, Ki, Kd (%OS + Ts)", "pid_all"}
+            {"P: Solve Kp (%OS)", "p_os"},
+            {"PD: Keep Kp, Solve Kd (%OS)", "pd_kd"},
+            {"PD: Keep Kd, Solve Kp (%OS)", "pd_kp"},
+            {"PD: Solve Kp & Kd (%OS + Ts)", "pd_both"},
+            {"PI: Keep Kp, Solve Ki (%OS)", "pi_ki"},
+            {"PID: Solve All (%OS + Ts)", "pid_all"}
         }) {
-            auto* b = makeActionBtn(btn_txt, Theme::TEXT_PRIMARY);
+            auto* b = makeActionBtn(btn_txt, Theme::TEXT_SECONDARY, Theme::BG_INPUT);
             connect(b, &QPushButton::clicked, this, [this, pat]() { applyQuickPattern(pat); });
             pr_top->addWidget(b);
         }
-        pr_top->addStretch();
         pr_v->addLayout(pr_top);
 
         auto* pr_bot = new QHBoxLayout();
-        show_all_calcs_chk = new QCheckBox("Show All Step-by-Step Calculations for 'Changed' Parameters");
+        show_all_calcs_chk = new QCheckBox("Show All Step-by-Step Derivations");
         show_all_calcs_chk->setChecked(false);
-        show_all_calcs_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px;").arg(Theme::ACCENT_ZERO));
+        show_all_calcs_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px;").arg(Theme::TEXT_SECONDARY));
 
-        auto* kmax_lbl = new QLabel("Max K-Slider Endpoint:");
-        kmax_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_PID));
+        auto* kmax_lbl = new QLabel("Max K-Slider:");
+        kmax_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_MUTED));
         max_k_edit = makeDarkEntry(QString::number(model->max_k_slider, 'g', 5), 65);
 
-        auto* design_btn = makeActionBtn("✔ Design & Apply Controller ➔", "#0b0e14", Theme::ACCENT_PID);
+        auto* design_btn = makeActionBtn("Design & Apply Controller", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
 
         pr_bot->addWidget(show_all_calcs_chk);
         pr_bot->addStretch();
@@ -3224,19 +3213,21 @@ private:
 
         auto* tbl_scroll = new QScrollArea();
         tbl_scroll->setWidgetResizable(true);
-        tbl_scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 6px;").arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
+        tbl_scroll->setFrameShape(QFrame::NoFrame);
+        tbl_scroll->setStyleSheet(QString("QScrollArea { background-color: %1; border: none; }").arg(Theme::BG_PANEL));
         auto* tbl_w = new QWidget();
+        tbl_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
         auto* grid = new QGridLayout(tbl_w);
-        grid->setContentsMargins(10, 8, 10, 8);
+        grid->setContentsMargins(14, 10, 14, 10);
         grid->setVerticalSpacing(4);
         grid->setHorizontalSpacing(10);
 
         const std::vector<QString> headers = {
-            "Mode (Click)", "Parameter", "Target / Kept Value", "Solved Value", "Role & Status", "Calculation (Optional)"
+            "MODE", "PARAMETER", "TARGET / KEPT", "SOLVED", "STATUS", "DERIVATION"
         };
         for (int c = 0; c < static_cast<int>(headers.size()); ++c) {
             auto* hl = new QLabel(headers[c]);
-            hl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
+            hl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.5px; border: none;").arg(Theme::TEXT_MUTED));
             grid->addWidget(hl, 0, c);
         }
 
@@ -3247,40 +3238,40 @@ private:
             int calc_row = r * 2 + 2;
 
             bool is_lk = (*lock_map)[m.key];
-            auto* lk_b = new QPushButton(is_lk ? "🔒 KEEP" : "🔄 CHANGE");
+            auto* lk_b = new QPushButton(is_lk ? "KEEP" : "CHANGE");
             lk_b->setCursor(Qt::PointingHandCursor);
-            lk_b->setFixedWidth(105);
+            lk_b->setFixedWidth(82);
             lock_btns[m.key] = lk_b;
 
             QString unit_s = m.unit.isEmpty() ? "" : QString(" (%1)").arg(m.unit);
             auto* name_l = new QLabel(m.name + unit_s);
-            name_l->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
+            name_l->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
             name_l->setToolTip(m.desc);
 
             auto* ed = makeDarkEntry(QString::number((*input_map)[m.key], 'g', 5), 95);
             val_edits[m.key] = ed;
 
             auto* sol_l = new QLabel("—");
-            sol_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
+            sol_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
             solved_lbls[m.key] = sol_l;
 
             auto* note_l = new QLabel("—");
-            note_l->setStyleSheet("color: #94a3b8; font-size: 10px; border:none;");
+            note_l->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
             note_lbls[m.key] = note_l;
 
-            auto* calc_btn = new QPushButton("▶ Show Calc");
+            auto* calc_btn = new QPushButton("Show Calc");
             calc_btn->setCursor(Qt::PointingHandCursor);
-            calc_btn->setFixedWidth(105);
+            calc_btn->setFixedWidth(86);
             calc_toggle_btns[m.key] = calc_btn;
             calc_expanded[m.key] = false;
 
             auto* drawer = new QFrame();
-            drawer->setStyleSheet(QString("QFrame { background-color: %1; border-left: 3px solid %2; border-radius: 4px; }")
-                                  .arg(Theme::BG_INPUT, Theme::ACCENT_ZERO));
+            drawer->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-left: 3px solid %2; }")
+                                  .arg(Theme::BG_INPUT, Theme::BORDER_FOCUS));
             auto* dr_l = new QHBoxLayout(drawer);
             dr_l->setContentsMargins(10, 4, 10, 4);
-            auto* dr_tag = new QLabel("Step-by-Step Derivation:");
-            dr_tag->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+            auto* dr_tag = new QLabel("Derivation:");
+            dr_tag->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
             auto* dr_math = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
             dr_l->addWidget(dr_tag);
             dr_l->addWidget(dr_math, 1);
@@ -3324,17 +3315,17 @@ private:
 
         verdict_banner = new QFrame();
         auto* vb_l = new QVBoxLayout(verdict_banner);
-        vb_l->setContentsMargins(12, 8, 12, 8);
-        verdict_title = new QLabel("✔ POSSIBLE & SOLVED");
+        vb_l->setContentsMargins(14, 8, 14, 8);
+        vb_l->setSpacing(3);
+        verdict_title = new QLabel("SOLVED");
         verdict_desc  = new QLabel();
         verdict_desc->setWordWrap(true);
 
         bottom_formula_box = new QFrame();
-        bottom_formula_box->setStyleSheet("border: none;");
+        bottom_formula_box->setStyleSheet("border: none; background: transparent;");
         auto* bf_l = new QVBoxLayout(bottom_formula_box);
         bf_l->setContentsMargins(0, 4, 0, 0);
-        auto* f_hdr = new QLabel("Primary Controller Synthesis Equations:");
-        f_hdr->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border: none;");
+        auto* f_hdr = makeSectionHeader("Primary Controller Synthesis Equations");
         formula_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 11);
         bf_l->addWidget(f_hdr);
         bf_l->addWidget(formula_math_w);
@@ -3375,19 +3366,21 @@ private:
         auto* btn = calc_toggle_btns[k];
         auto* dr  = calc_drawer_frames[k];
         if (is_lk) {
-            btn->setText("🔒 Kept Value");
+            btn->setText("Kept");
             btn->setEnabled(false);
-            btn->setStyleSheet(QString("QPushButton { background-color: %1; color: #64748b; border: 1px solid %2; border-radius: 4px; padding: 3px 6px; font-size: 10px; }")
-                               .arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            btn->setStyleSheet(QString(
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 6px; font-size: 10px; }"
+            ).arg(Theme::BG_INPUT, Theme::TEXT_MUTED, Theme::BORDER_PANEL));
             dr->setVisible(false);
         } else {
             btn->setEnabled(true);
             bool exp = calc_expanded[k];
-            btn->setText(exp ? "▼ Hide Calc" : "▶ Show Calc");
-            btn->setStyleSheet(QString("QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 3px 6px; font-weight: bold; font-size: 10px; }")
-                               .arg(exp ? "#1e3a8a" : Theme::BG_INPUT,
-                                    exp ? "#ffffff" : Theme::ACCENT_ZERO,
-                                    Theme::BORDER_INPUT));
+            btn->setText(exp ? "Hide Calc" : "Show Calc");
+            btn->setStyleSheet(QString(
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 6px; font-weight: bold; font-size: 10px; }"
+            ).arg(exp ? Theme::BG_KEY_NUM : Theme::BG_INPUT,
+                  exp ? Theme::TEXT_PRIMARY : Theme::TEXT_SECONDARY,
+                  exp ? Theme::BORDER_FOCUS : Theme::BORDER_INPUT));
             dr->setVisible(exp);
         }
     }
@@ -3427,13 +3420,13 @@ public:
         updating = false;
 
         if (model->unity_feedback_s) {
-            h_status_lbl->setText("✔ Unity Feedback Active: H(s) = 1");
+            h_status_lbl->setText("Unity Feedback Active: H(s) = 1");
             h_math_w->setLatex("H(s) = 1");
         } else {
             std::string hp_s, hz_s;
             for (size_t i = 0; i < model->h_poles.size(); ++i) hp_s += (i ? ", " : "") + PRECISION.fmtComplex(model->h_poles[i]);
             for (size_t i = 0; i < model->h_zeros.size(); ++i) hz_s += (i ? ", " : "") + PRECISION.fmtComplex(model->h_zeros[i]);
-            h_status_lbl->setText(QString("✔ H(s) Solved — Poles: [%1] • Zeros: [%2] (Kh = %3)")
+            h_status_lbl->setText(QString("H(s) Poles: [%1]  |  Zeros: [%2]  (Kh = %3)")
                 .arg(hp_s.empty() ? "None" : QString::fromStdString(hp_s))
                 .arg(hz_s.empty() ? "None" : QString::fromStdString(hz_s))
                 .arg(model->h_gain));
@@ -3522,10 +3515,10 @@ public:
         }
 
         cl_telemetry_lbl->setText(QString(
-            "• Closed-Loop Poles of T(s) : [%1]\n"
-            "• Closed-Loop Zeros of T(s) : [%2]\n"
-            "• Closed-Loop DC Gain T(0)  : %3   |   Step S.S.E. (M=%4) : %5\n"
-            "• Dominant Damping & ωn     : ζ = %6   |   ωn = %7 rad/s"
+            "CL Poles of T(s) : [%1]\n"
+            "CL Zeros of T(s) : [%2]\n"
+            "CL DC Gain T(0)  : %3  |  Step S.S.E. (M=%4) : %5\n"
+            "Dominant ζ & ωn  : ζ = %6  |  ωn = %7 rad/s"
         ).arg(clp_s.empty() ? "None" : QString::fromStdString(clp_s))
          .arg(clz_s.empty() ? "None" : QString::fromStdString(clz_s))
          .arg(QString::fromStdString(PRECISION.fmt(dc_gain)))
@@ -3569,43 +3562,51 @@ public:
         last_analysis = ParameterMatrixEngine::evaluate(*lock_map, *input_map, model);
         for (auto& [k, btn] : lock_btns) {
             bool lk = (*lock_map)[k];
-            btn->setText(lk ? "🔒 KEEP" : "🔄 CHANGE");
+            btn->setText(lk ? "KEEP" : "CHANGE");
             btn->setStyleSheet(QString(
-                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 4px 8px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
-            ).arg(lk ? Theme::ACCENT_PID : Theme::BG_KEY_ACCENT,
-                  lk ? "#0b0e14" : "#ffffff",
-                  Theme::BORDER_INPUT));
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 6px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
+            ).arg(lk ? Theme::BG_PANEL_ALT : Theme::BG_INPUT,
+                  lk ? Theme::ACCENT_PID : Theme::TEXT_SECONDARY,
+                  lk ? Theme::BANNER_OK_BD : Theme::BORDER_INPUT));
             val_edits[k]->setEnabled(lk);
             val_edits[k]->setStyleSheet(QString(
-                "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 3px 6px; font-family: Monospace; font-weight: bold; }"
+                "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 5px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
             ).arg(lk ? Theme::BG_INPUT : Theme::BG_PANEL,
-                  lk ? Theme::ACCENT_PID : "#64748b",
-                  lk ? Theme::ACCENT_PID : Theme::BORDER_INPUT));
+                  lk ? Theme::TEXT_PRIMARY : Theme::TEXT_MUTED,
+                  lk ? Theme::BORDER_INPUT : Theme::BORDER_PANEL));
         }
         for (auto& [k, sl] : solved_lbls) {
             double v = last_analysis.solved[k];
             sl->setText(QString::fromStdString(PRECISION.fmt(v)));
-            sl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border:none;")
-                              .arg((*lock_map)[k] ? Theme::ACCENT_PID : Theme::ACCENT_ZERO));
+            sl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;")
+                              .arg((*lock_map)[k] ? Theme::TEXT_MUTED : Theme::ACCENT_ZERO));
         }
         for (auto& [k, nl] : note_lbls) {
-            nl->setText(QString::fromStdString(last_analysis.notes[k]));
+            QString clean_note = QString::fromStdString(last_analysis.notes[k]);
+            clean_note.remove("🔒 ").remove("🔄 ");
+            nl->setText(clean_note);
         }
         for (auto& [k, mw] : calc_drawer_maths) {
             mw->setLatex(QString::fromStdString(last_analysis.step_by_step_latex[k]));
             updateRowCalcVisibility(k);
         }
 
-        QString bg = last_analysis.feasible ? Theme::BANNER_OK_BG : Theme::BANNER_WARN_BG;
         QString bd = last_analysis.feasible ? Theme::BANNER_OK_BD : Theme::BANNER_WARN_BD;
         QString fg = last_analysis.feasible ? Theme::BANNER_OK_FG : Theme::BANNER_WARN_FG;
 
-        verdict_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1.5px solid %2; border-radius: 6px; }").arg(bg, bd));
-        verdict_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(fg));
-        verdict_desc->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(last_analysis.feasible ? "#a7f3d0" : "#fde68a"));
+        verdict_banner->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-top: 1px solid %2; border-left: 3px solid %3; }"
+        ).arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL, bd));
+        verdict_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
+        verdict_desc->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
 
-        verdict_title->setText(QString::fromStdString(last_analysis.headline));
-        verdict_desc->setText(QString::fromStdString(last_analysis.explanation));
+        QString clean_hl = QString::fromStdString(last_analysis.headline);
+        clean_hl.remove("✔ ").remove("✖ ");
+        QString clean_ex = QString::fromStdString(last_analysis.explanation);
+        clean_ex.remove("🔒 ").remove("🔄 ").remove("▶ ");
+
+        verdict_title->setText(clean_hl);
+        verdict_desc->setText(clean_ex);
         formula_math_w->setLatex(QString::fromStdString(last_analysis.formulas_latex));
     }
 };

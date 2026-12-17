@@ -1,5 +1,6 @@
 #pragma once
 #include "DesignParametersDialog.h"
+#include <QPointer>
 
 
 class RootLocusTab : public QWidget {
@@ -53,6 +54,7 @@ public:
 
     QCheckBox* chk_2nd_order = nullptr;
     QLabel* second_order_lbl = nullptr;
+    QPointer<DesignParametersDialog> dlg;
 
     RootLocusTab(SharedSystemModel* m, std::function<void(double)> send_cb, QWidget* parent = nullptr)
         : QWidget(parent), model(m), onSendGainToPid(std::move(send_cb))
@@ -640,10 +642,16 @@ public:
         };
 
         auto openDesignDlg = [this, applyRlDesign](int start_page) {
+            if (dlg) {
+                dlg->switchSubPage(start_page);
+                dlg->raise();
+                dlg->activateWindow();
+                return;
+            }
             rl_input_map["kp"] = model->kp;
             rl_input_map["kd"] = model->kd;
             rl_input_map["ki"] = model->ki;
-            auto* dlg = new DesignParametersDialog(
+            dlg = new DesignParametersDialog(
                 model, &rl_lock_map, &rl_input_map, applyRlDesign,
                 [this](double new_max_k) {
                     edit_max_k->setText(QString::number(new_max_k, 'g', 5));
