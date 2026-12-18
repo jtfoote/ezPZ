@@ -4214,10 +4214,10 @@ inline QScrollArea* wrapInLeftScroll(QWidget* left_w, int min_w = 340) {
     sa->setFrameShape(QFrame::NoFrame);
     sa->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     sa->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    sa->setMinimumWidth(260);
+    sa->setMinimumWidth(min_w);
     sa->setStyleSheet(QString("QScrollArea { background-color: %1; border: none; }").arg(Theme::BG_PANEL));
     left_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
-    left_w->setMinimumWidth(min_w);
+    left_w->setMinimumWidth(min_w - 14);
     sa->setWidget(left_w);
     return sa;
 }

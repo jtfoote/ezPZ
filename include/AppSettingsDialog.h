@@ -116,7 +116,7 @@ public:
         mode_combo = new QComboBox();
         mode_combo->setCursor(Qt::PointingHandCursor);
         mode_combo->addItems({
-            "Classroom Rule (0 < |x| < 1 vs. |x| ≥ 1)",
+            "Custom Rule (0 < |x| < 1 vs. |x| ≥ 1)",
             "Fixed Decimal Places (All Values)",
             "Auto Precision"
         });

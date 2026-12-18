@@ -313,18 +313,23 @@ public:
         res_l->addLayout(res_hdr);
 
         rl_banner = new QFrame();
-        rl_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        auto* b_l = new QVBoxLayout(rl_banner);
-        b_l->setContentsMargins(10, 6, 10, 6);
-        b_l->setSpacing(2);
-        auto* b_top = new QHBoxLayout();
+        rl_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+        auto* bl = new QVBoxLayout(rl_banner);
+        bl->setContentsMargins(10, 6, 10, 6);
+        bl->setSpacing(3);
+
+        auto* btop = new FlowLayout(nullptr, 0, 8, 2);
         banner_title = new QLabel("ON ROOT LOCUS");
-        banner_right = new QLabel("Δθ = 0.00°");
-        b_top->addWidget(banner_title); b_top->addStretch(); b_top->addWidget(banner_right);
-        banner_sub = new QLabel("Satisfies ∠G(s) = ±180°(2k+1)");
+        banner_right = new QLabel("");
+        btop->addWidget(banner_title);
+        btop->addWidget(banner_right);
+
+        banner_sub = new QLabel("");
         banner_sub->setWordWrap(true);
-        b_l->addLayout(b_top);
-        b_l->addWidget(banner_sub);
+        banner_sub->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+
+        bl->addLayout(btop);
+        bl->addWidget(banner_sub);
         res_l->addWidget(rl_banner);
 
         auto* m_grid = new QHBoxLayout();
@@ -410,7 +415,7 @@ public:
         attachCanvasZoomShortcuts(this, canvas);
         right_l->addWidget(canvas, 1);
 
-        auto* left_scroll = wrapInLeftScroll(left_w, 220);
+        auto* left_scroll = wrapInLeftScroll(left_w, 300);
         configureMainSplitter(splitter, left_scroll, right_pane);
         auto toggleInspector = [left_scroll, toggle_panel_btn]() {
             bool show = !left_scroll->isVisible();

@@ -379,7 +379,7 @@ public:
         vl->setSpacing(6);
 
         // --- Top Instrument Header Bar ---
-        auto* hdr = new QHBoxLayout();
+        auto* hdr = new FlowLayout(nullptr, 0, 6, 4);
         hdr->setContentsMargins(0, 0, 0, 0);
         hdr->setSpacing(6);
 
@@ -418,7 +418,6 @@ public:
         ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT, Theme::ACCENT_ZERO));
 
         hdr->addWidget(enable_chk);
-        hdr->addStretch(1);
         hdr->addWidget(seg_frame);
         hdr->addWidget(synth_btn);
         vl->addLayout(hdr);
@@ -939,7 +938,7 @@ explicit UnifiedDiscreteControllerCard(QWidget* parent = nullptr) : QFrame(paren
     vl->setSpacing(6);
 
     // Header Bar
-    auto* hdr = new QHBoxLayout();
+    auto* hdr = new FlowLayout(nullptr, 0, 6, 4);
     hdr->setContentsMargins(0, 0, 0, 0);
     hdr->setSpacing(6);
 
@@ -977,7 +976,6 @@ explicit UnifiedDiscreteControllerCard(QWidget* parent = nullptr) : QFrame(paren
     ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT, Theme::ACCENT_ASYMP));
 
     hdr->addWidget(enable_chk);
-    hdr->addStretch(1);
     hdr->addWidget(seg_frame);
     hdr->addWidget(import_cs_btn);
     vl->addLayout(hdr);
