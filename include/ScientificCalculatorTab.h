@@ -987,7 +987,7 @@ public:
     QVBoxLayout* fn_cards_layout;
     QLabel* live_vars_lbl;
     bool show_latex_preview = true;
-    QFrame* formula_panel_card = nullptr;
+    QWidget* formula_panel_card = nullptr;
     QPushButton* toggle_formulas_btn = nullptr;
     bool show_formula_panel = true;
 
@@ -1005,22 +1005,29 @@ public:
         auto* root_l = new QHBoxLayout(this);
         root_l->setContentsMargins(0, 0, 0, 0);
         auto* splitter = new QSplitter(Qt::Horizontal, this);
+        splitter->setHandleWidth(2);
         root_l->addWidget(splitter);
 
-        // Left Column: Expression Notebook + Virtual Keypad Dock
+        // Left Column: Expression Notebook + Base Converter + Virtual Keypad Dock
         auto* left_w = new QWidget();
         auto* left_l = new QVBoxLayout(left_w);
-        left_l->setContentsMargins(0, 0, 6, 0);
+        left_l->setContentsMargins(0, 0, 0, 0);
+        left_l->setSpacing(0);
 
-        auto* expr_card = makeCard();
-        auto* expr_l = new QVBoxLayout(expr_card);
-        auto* hdr = new FlowLayout(nullptr, 0, 6, 4);
-        auto* title = new QLabel("Scientific Calculator • LaTeX & Solver");
-        title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
-        auto* ltx_btn = makeActionBtn("LaTeX View: ON", Theme::ACCENT_PID);
-        auto* add_btn = makeActionBtn("+ Add Line (Enter)", Theme::ACCENT_ZERO);
-        auto* clr_btn = makeActionBtn("Clear All", Theme::TEXT_SECONDARY);
-        toggle_formulas_btn = makeActionBtn("Formulas ▸", Theme::ACCENT_LOCUS);
+        // Top Flat Toolbar Strip
+        auto* top_bar = new QFrame();
+        top_bar->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; }"
+        ).arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+        auto* hdr = new FlowLayout(top_bar, 8, 6, 4);
+        auto* title = new QLabel("SCIENTIFIC CALCULATOR  •  LATEX & SOLVER");
+        title->setStyleSheet(QString(
+            "QLabel { background: transparent; color: %1; font-weight: bold; font-size: 11px; letter-spacing: 0.6px; border: none; }"
+        ).arg(Theme::TEXT_SECONDARY));
+        auto* ltx_btn = makeActionBtn("LaTeX: ON", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto* add_btn = makeActionBtn("+ Add Line", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto* clr_btn = makeActionBtn("Clear", Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
+        toggle_formulas_btn = makeActionBtn("Formulas ▸", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         toggle_formulas_btn->setToolTip("Show or hide the Formula Sheet Functions sidebar");
         for (auto* b : {ltx_btn, add_btn, clr_btn, toggle_formulas_btn}) {
             b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
@@ -1030,36 +1037,39 @@ public:
         hdr->addWidget(add_btn);
         hdr->addWidget(clr_btn);
         hdr->addWidget(toggle_formulas_btn);
-        expr_l->addLayout(hdr);
+        left_l->addWidget(top_bar);
 
+        // Expression Notebook Scroll Area
         expr_scroll = new QScrollArea();
         expr_scroll->setWidgetResizable(true);
-        expr_scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+        expr_scroll->setFrameShape(QFrame::NoFrame);
+        expr_scroll->setStyleSheet(QString("QScrollArea { background-color: %1; border: none; border-bottom: 1px solid %2; }")
+                                   .arg(Theme::BG_WINDOW, Theme::BORDER_PANEL));
         auto* container = new QWidget();
+        container->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_WINDOW));
         rows_layout = new QVBoxLayout(container);
+        rows_layout->setContentsMargins(8, 6, 8, 6);
         rows_layout->setAlignment(Qt::AlignTop);
         rows_layout->setSpacing(4);
         expr_scroll->setWidget(container);
-        expr_l->addWidget(expr_scroll, 1);
-        left_l->addWidget(expr_card, 3);
+        left_l->addWidget(expr_scroll, 3);
 
-        // Live 4-Way Programmer Base Converter Card (DEC / HEX / OCT / BIN)
+        // Live 4-Way Programmer Base Converter Section (DEC / HEX / OCT / BIN)
         auto* base_card = makeCard();
         auto* bcl = new QVBoxLayout(base_card);
         bcl->setContentsMargins(10, 6, 10, 6);
         bcl->setSpacing(4);
 
         auto* bc_hdr = new FlowLayout(nullptr, 0, 8, 2);
-        auto* bc_title = new QLabel("Base Converter  (DEC ⇄ HEX ⇄ OCT ⇄ BIN)");
-        bc_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        auto* bc_hint = new QLabel("Inline: 0xFF, 0b1010, 0o77, hex(x), bin(x), oct(x), base(x)");
+        auto* bc_hint = new QLabel("0xFF, 0b1010, 0o77, hex(x), bin(x), oct(x), base(x)");
         bc_hint->setWordWrap(true);
-        bc_hint->setStyleSheet("color: #64748b; font-family: Monospace; font-size: 10px; border:none;");
-        bc_hdr->addWidget(bc_title);
+        bc_hint->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
+        bc_hdr->addWidget(makeSectionHeader("Base Converter  (DEC ⇄ HEX ⇄ OCT ⇄ BIN)"));
         bc_hdr->addWidget(bc_hint);
         bcl->addLayout(bc_hdr);
 
         auto* bc_grid = new QGridLayout();
+        bc_grid->setContentsMargins(0, 0, 0, 0);
         bc_grid->setHorizontalSpacing(6);
         bc_grid->setVerticalSpacing(4);
 
@@ -1087,7 +1097,7 @@ public:
 
         auto makeBaseRow = [&](int row, int col_offset, const QString& lbl_txt, const QString& pfx, int radix, QLineEdit*& ed_out) {
             auto* l = new QLabel(lbl_txt);
-            l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
+            l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
             ed_out = makeDarkEntry("0");
             auto* ins_b = makeActionBtn(pfx.isEmpty() ? "Ins" : pfx, Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
             ins_b->setToolTip("Insert into active calculator line");
@@ -1132,11 +1142,11 @@ public:
         bcl->addLayout(bc_grid);
         left_l->addWidget(base_card);
 
-        // Keypad Dock Card (main | LaTeX \frac | Formula Sheet f(x) | abc | func)
+        // Keypad Dock Section (main | LaTeX \frac | Formula Sheet f(x) | abc | func)
         auto* pad_card = makeCard();
         auto* pad_l = new QVBoxLayout(pad_card);
-        pad_l->setContentsMargins(12, 10, 12, 10);
-        pad_l->setSpacing(8);
+        pad_l->setContentsMargins(10, 8, 10, 8);
+        pad_l->setSpacing(6);
 
         auto* mode_bar = new FlowLayout(nullptr, 0, 5, 4);
 
@@ -1160,27 +1170,22 @@ public:
         deg_btn->setCursor(Qt::PointingHandCursor);
         deg_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         deg_btn->setStyleSheet(QString(
-            "QPushButton { background-color: %1; color: %2; border: 1px solid %2; border-radius: 2px; padding: 5px 9px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
-            "QPushButton:hover { background-color: #143529; }"
-        ).arg(Theme::BG_INPUT, Theme::ACCENT_PID));
+            "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 4px 9px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
+            "QPushButton:hover { border-color: %2; }"
+        ).arg(Theme::BG_INPUT, Theme::ACCENT_PID, Theme::BORDER_INPUT));
         mode_bar->addWidget(deg_btn);
 
-        auto* bs_btn = new QPushButton("⌫ Backspace");
-        bs_btn->setCursor(Qt::PointingHandCursor);
+        auto* bs_btn = makeActionBtn("⌫ Backspace", Theme::TEXT_PRIMARY, Theme::BG_KEY_FN);
         bs_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        bs_btn->setStyleSheet(QString(
-            "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
-            "QPushButton:hover { background-color: #2d3b54; }"
-        ).arg(Theme::BG_KEY_FN, Theme::TEXT_PRIMARY, Theme::BORDER_BTN));
         mode_bar->addWidget(bs_btn);
 
         auto* enter_btn = new QPushButton("↵ New Line");
         enter_btn->setCursor(Qt::PointingHandCursor);
         enter_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         enter_btn->setStyleSheet(QString(
-            "QPushButton { background-color: %1; color: #ffffff; border: 1px solid %1; border-radius: 2px; padding: 5px 12px; font-weight: bold; font-size: 11px; }"
-            "QPushButton:hover { background-color: #1d4ed8; }"
-        ).arg(Theme::BG_KEY_ACCENT));
+            "QPushButton { background-color: %1; color: #ffffff; border: 1px solid %1; border-radius: 2px; padding: 4px 10px; font-weight: bold; font-size: 10px; }"
+            "QPushButton:hover { border-color: %2; }"
+        ).arg(Theme::BG_KEY_ACCENT, Theme::TEXT_PRIMARY));
         mode_bar->addWidget(enter_btn);
 
         pad_l->addLayout(mode_bar);
@@ -1195,49 +1200,70 @@ public:
         left_l->addWidget(pad_card, 2);
 
         // Right Column: Formula Sheet Functions Browser (Plug & Solve)
-        formula_panel_card = makeCard();
-        formula_panel_card->setMinimumWidth(250);
+        formula_panel_card = new QWidget();
+        formula_panel_card->setMinimumWidth(300);
         auto* right_l = new QVBoxLayout(formula_panel_card);
+        right_l->setContentsMargins(0, 0, 0, 0);
+        right_l->setSpacing(0);
 
-        auto* rt_hdr = new QHBoxLayout();
-        rt_hdr->setContentsMargins(0, 0, 0, 0);
-        auto* rt = new QLabel("Formula Sheet Functions");
-        rt->setWordWrap(true);
-        rt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::ACCENT_PID));
-        auto* hide_panel_btn = makeActionBtn("Hide ▸", Theme::TEXT_SECONDARY, Theme::BG_INPUT);
+        auto* rt_bar = new QFrame();
+        rt_bar->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; }"
+        ).arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+        auto* rt_hdr = new QHBoxLayout(rt_bar);
+        rt_hdr->setContentsMargins(10, 6, 10, 6);
+        auto* rt = new QLabel("FORMULA SHEET FUNCTIONS");
+        rt->setStyleSheet(QString(
+            "QLabel { background: transparent; color: %1; font-weight: bold; font-size: 11px; letter-spacing: 0.6px; border: none; }"
+        ).arg(Theme::TEXT_SECONDARY));
+        auto* hide_panel_btn = makeActionBtn("Hide ▸", Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
         hide_panel_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         rt_hdr->addWidget(rt, 1);
         rt_hdr->addWidget(hide_panel_btn);
-        right_l->addLayout(rt_hdr);
+        right_l->addWidget(rt_bar);
 
-        auto* cat_flow = new FlowLayout(nullptr, 0, 5, 4);
+        auto* filter_box = makeCard();
+        auto* filter_l = new QVBoxLayout(filter_box);
+        filter_l->setContentsMargins(10, 8, 10, 8);
+        filter_l->setSpacing(6);
+
+        auto* cat_flow = new FlowLayout(nullptr, 0, 4, 4);
         const std::vector<std::pair<std::string, QString>> cats = {
             {"all", "All"}, {"zeta", "Solve ζ"}, {"wn_wd", "Solve ωn/ωd"},
-            {"transient", "2nd-Order Specs"}, {"bode", "Bode / Freq"},
-            {"first_order", "1st-Order"}, {"rl_approx", "Root Locus / 5×"},
+            {"transient", "2nd-Order"}, {"bode", "Bode / Freq"},
+            {"first_order", "1st-Order"}, {"rl_approx", "Root Locus"},
             {"pid_ess", "PID & e_ss"}, {"discrete", "z-Domain"}
         };
         for (const auto& [ck, cl] : cats) {
-            auto* b = makeActionBtn(cl, ck == "all" ? "#ffffff" : Theme::TEXT_SECONDARY, ck == "all" ? Theme::BG_KEY_ACCENT : Theme::BG_INPUT);
+            auto* b = new QPushButton(cl);
+            b->setCursor(Qt::PointingHandCursor);
             b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
             connect(b, &QPushButton::clicked, this, [this, ck]() { selectFormulaCategory(ck); });
             cat_flow->addWidget(b);
             cat_btns[ck] = b;
         }
-        right_l->addLayout(cat_flow);
+        filter_l->addLayout(cat_flow);
 
         auto* s_row = new QHBoxLayout();
-        auto* sl = new QLabel("Filter:"); sl->setStyleSheet("color: #94a3b8; font-size: 10px; font-weight: bold; border:none;");
-        formula_search_edit = makeDarkEntry("", 90);
-        s_row->addWidget(sl); s_row->addWidget(formula_search_edit, 1);
-        right_l->addLayout(s_row);
+        s_row->setContentsMargins(0, 0, 0, 0);
+        s_row->setSpacing(6);
+        auto* sl = new QLabel("Filter:");
+        sl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        formula_search_edit = makeDarkEntry("");
+        s_row->addWidget(sl);
+        s_row->addWidget(formula_search_edit, 1);
+        filter_l->addLayout(s_row);
+        right_l->addWidget(filter_box);
 
         auto* fn_scroll = new QScrollArea();
         fn_scroll->setWidgetResizable(true);
+        fn_scroll->setFrameShape(QFrame::NoFrame);
         fn_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        fn_scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+        fn_scroll->setStyleSheet(QString("QScrollArea { background-color: %1; border: none; }").arg(Theme::BG_PANEL));
         auto* fn_body = new QWidget();
+        fn_body->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
         fn_cards_layout = new QVBoxLayout(fn_body);
+        fn_cards_layout->setContentsMargins(8, 6, 8, 6);
         fn_cards_layout->setAlignment(Qt::AlignTop);
         fn_cards_layout->setSpacing(6);
         fn_scroll->setWidget(fn_body);
@@ -1245,18 +1271,18 @@ public:
 
         live_vars_lbl = new QLabel();
         live_vars_lbl->setWordWrap(true);
-        live_vars_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 6px; border-radius: 4px;")
-                                     .arg(Theme::BG_INPUT, Theme::ACCENT_ZERO));
+        live_vars_lbl->setStyleSheet(QString(
+            "QLabel { background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 6px 10px; border: none; border-top: 1px solid %3; }"
+        ).arg(Theme::BG_HEADER, Theme::TEXT_SECONDARY, Theme::BORDER_PANEL));
         right_l->addWidget(live_vars_lbl);
 
-        left_w->setMinimumWidth(290);
+        left_w->setMinimumWidth(300);
         splitter->addWidget(left_w);
         splitter->addWidget(formula_panel_card);
         splitter->setChildrenCollapsible(false);
-        splitter->setHandleWidth(6);
         splitter->setStretchFactor(0, 1);
         splitter->setStretchFactor(1, 0);
-        splitter->setSizes({640, 380});
+        splitter->setSizes({640, 360});
 
         // Connections
         auto setFormulaSidebarVisible = [this](bool vis) {
@@ -1278,7 +1304,7 @@ public:
         });
         connect(ltx_btn, &QPushButton::clicked, this, [this, ltx_btn]() {
             show_latex_preview = !show_latex_preview;
-            ltx_btn->setText(show_latex_preview ? "LaTeX View: ON" : "LaTeX View: OFF");
+            ltx_btn->setText(show_latex_preview ? "LaTeX: ON" : "LaTeX: OFF");
             evaluateAll();
         });
         connect(add_btn, &QPushButton::clicked, this, [this]() { addRow(""); });
@@ -1290,17 +1316,12 @@ public:
         });
         connect(deg_btn, &QPushButton::clicked, this, [this, deg_btn]() {
             engine.deg_mode = !engine.deg_mode;
-            if (engine.deg_mode) {
-                deg_btn->setText("DEG  |  rad");
-                deg_btn->setStyleSheet(QString(
-                    "QPushButton { background-color: %1; color: %2; border: 1px solid %2; border-radius: 2px; padding: 5px 10px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
-                ).arg(Theme::BG_INPUT, Theme::ACCENT_PID));
-            } else {
-                deg_btn->setText("deg  |  RAD");
-                deg_btn->setStyleSheet(QString(
-                    "QPushButton { background-color: %1; color: %2; border: 1px solid %2; border-radius: 2px; padding: 5px 10px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
-                ).arg(Theme::BG_INPUT, Theme::ACCENT_ZERO));
-            }
+            QString col = engine.deg_mode ? Theme::ACCENT_PID : Theme::ACCENT_ZERO;
+            deg_btn->setText(engine.deg_mode ? "DEG | rad" : "deg | RAD");
+            deg_btn->setStyleSheet(QString(
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 4px 9px; font-family: Monospace; font-weight: bold; font-size: 10px; }"
+                "QPushButton:hover { border-color: %2; }"
+            ).arg(Theme::BG_INPUT, col, Theme::BORDER_INPUT));
             evaluateAll();
         });
         connect(bs_btn, &QPushButton::clicked, this, [this]() {
@@ -1310,7 +1331,7 @@ public:
         connect(formula_search_edit, &QLineEdit::textChanged, this, [this]() { renderFormulaCards(); });
 
         switchKeypadMode("main");
-        renderFormulaCards();
+        selectFormulaCategory("all");
 
         addRow(R"(\frac{-\ln(12.3/100)}{\sqrt{\pi^2 + \ln^2(12.3/100)}})");
         addRow("solve_zeta_from_os(12.3)");
@@ -1325,12 +1346,12 @@ public:
         for (auto& [m, b] : mode_btns) {
             bool is_active = (m == mode);
             b->setStyleSheet(QString(
-                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 5px 12px; font-weight: bold; font-size: 11px; }"
-                "QPushButton:hover { background-color: %4; }"
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 4px 10px; font-weight: bold; font-size: 10px; }"
+                "QPushButton:hover { border-color: %4; }"
             ).arg(is_active ? Theme::BG_KEY_ACCENT : Theme::BG_INPUT,
-                  Theme::TEXT_PRIMARY,
-                  is_active ? Theme::BG_KEY_ACCENT : Theme::BORDER_BTN,
-                  is_active ? "#1d4ed8" : "#2d3b54"));
+                  is_active ? "#ffffff" : Theme::TEXT_SECONDARY,
+                  is_active ? Theme::BG_KEY_ACCENT : Theme::BORDER_INPUT,
+                  Theme::BORDER_FOCUS));
         }
         renderKeypadGrid();
     }
@@ -1341,14 +1362,13 @@ public:
             delete item->widget();
             delete item;
         }
-        // Reset previous row/column stretches
         for (int r = 0; r < 6; ++r) keys_grid->setRowStretch(r, 0);
         for (int c = 0; c < 12; ++c) keys_grid->setColumnStretch(c, 0);
 
         struct KeySpec {
             QString label;
             QString token;
-            std::string kind; // "op" (navy/blue), "fn" (dark slate), "num" (lighter slate)
+            std::string kind;
         };
 
         std::vector<std::vector<KeySpec>> layout;
@@ -1399,25 +1419,25 @@ public:
                 const auto& kspec = layout[r][c];
                 QString bg, fg;
                 if (kspec.kind == "num") {
-                    bg = Theme::BG_KEY_NUM; // "#1e2636"
+                    bg = Theme::BG_KEY_NUM;
                     fg = Theme::TEXT_PRIMARY;
                 } else if (kspec.kind == "op") {
-                    bg = "#1e3a5f";
-                    fg = Theme::ACCENT_ZERO; // "#38bdf8"
+                    bg = Theme::BG_PANEL_ALT;
+                    fg = Theme::ACCENT_ZERO;
                 } else {
-                    bg = Theme::BG_KEY_FN;  // "#151b26"
-                    fg = Theme::TEXT_PRIMARY;
+                    bg = Theme::BG_KEY_FN;
+                    fg = Theme::TEXT_SECONDARY;
                 }
 
                 auto* btn = new QPushButton(kspec.label);
                 btn->setCursor(Qt::PointingHandCursor);
                 btn->setToolTip(kspec.token);
                 btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
-                btn->setMinimumHeight(36);
+                btn->setMinimumHeight(34);
                 btn->setStyleSheet(QString(
                     "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; min-width: 0px; padding: 2px 3px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
-                    "QPushButton:hover { background-color: #2d3b54; }"
-                ).arg(bg, fg, Theme::BORDER_INPUT));
+                    "QPushButton:hover { border-color: %4; color: %5; }"
+                ).arg(bg, fg, Theme::BORDER_INPUT, Theme::BORDER_FOCUS, Theme::TEXT_PRIMARY));
 
                 QString tok = kspec.token;
                 connect(btn, &QPushButton::clicked, this, [this, tok]() {
@@ -1441,8 +1461,13 @@ public:
         active_formula_cat = cat;
         for (auto& [k, b] : cat_btns) {
             bool sel = (k == cat);
-            b->setStyleSheet(QString("QPushButton { background-color: %1; color: %2; border: 1px solid #4b586e; border-radius: 4px; padding: 3px 7px; font-weight: bold; font-size: 10px; }")
-                             .arg(sel ? Theme::BG_KEY_ACCENT : Theme::BG_INPUT, sel ? "#ffffff" : Theme::TEXT_SECONDARY));
+            b->setStyleSheet(QString(
+                "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 7px; font-weight: bold; font-size: 10px; }"
+                "QPushButton:hover { border-color: %4; }"
+            ).arg(sel ? Theme::BG_KEY_ACCENT : Theme::BG_INPUT,
+                  sel ? "#ffffff" : Theme::TEXT_SECONDARY,
+                  sel ? Theme::BG_KEY_ACCENT : Theme::BORDER_INPUT,
+                  Theme::BORDER_FOCUS));
         }
         renderFormulaCards();
     }
@@ -1462,18 +1487,19 @@ public:
                 if (hay.find(q) == std::string::npos) continue;
             }
 
-            auto* card = makeCard();
-            card->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 5px; }")
-                                .arg(Theme::BG_PANEL, Theme::BORDER_INPUT));
+            auto* card = new QFrame();
+            card->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; }")
+                                .arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
             auto* cl = new QVBoxLayout(card);
             cl->setContentsMargins(8, 6, 8, 6);
             cl->setSpacing(3);
 
             auto* top_r = new QHBoxLayout();
+            top_r->setContentsMargins(0, 0, 0, 0);
             auto* tl = new QLabel(QString::fromStdString(spec.title));
             tl->setWordWrap(true);
-            tl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
-            auto* ins_btn = makeActionBtn("Insert ➔", Theme::ACCENT_PID);
+            tl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
+            auto* ins_btn = makeActionBtn("Insert ➔", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
             ins_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
             auto* info_b  = new InfoBadgeButton(QString::fromStdString(spec.name + spec.signature_hint),
                                                 QString::fromStdString(spec.description + "\n\nExample: " + spec.call_template),
@@ -1483,10 +1509,10 @@ public:
 
             auto* sig_l = new QLabel(QString::fromStdString(spec.name + spec.signature_hint));
             sig_l->setWordWrap(true);
-            sig_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+            sig_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
             cl->addWidget(sig_l);
 
-            auto* math_w = new MathFormulaWidget(QString::fromStdString(spec.latex_formula), QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_PANEL), 10);
+            auto* math_w = new MathFormulaWidget(QString::fromStdString(spec.latex_formula), QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_PANEL_ALT), 10);
             cl->addWidget(math_w);
 
             QString tpl = QString::fromStdString(spec.call_template);
@@ -1508,25 +1534,21 @@ public:
     void removeRowAt(size_t idx) {
         if (rows.size() <= 1 || idx >= rows.size()) return;
 
-        // Decide which remaining row should receive focus (prefer the line above)
         size_t next_idx = (idx > 0) ? (idx - 1) : 0;
         QWidget* w_to_delete = rows[idx].frame;
 
         rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(idx));
 
-        // Renumber the remaining line labels (1, 2, 3, ...)
         for (size_t i = 0; i < rows.size(); ++i) {
             if (auto* lbl = rows[i].frame->findChild<QLabel*>()) {
                 lbl->setText(QString::number(i + 1));
             }
         }
 
-        // Focus the target row and move the cursor to the end of its text
         active_edit = rows[next_idx].edit;
         active_edit->setFocus();
         active_edit->setCursorPosition(active_edit->text().length());
 
-        // Safely schedule the widget destruction for the next event loop tick
         if (w_to_delete) {
             rows_layout->removeWidget(w_to_delete);
             w_to_delete->deleteLater();
@@ -1549,7 +1571,7 @@ public:
                         for (size_t i = 0; i < rows.size(); ++i) {
                             if (rows[i].edit == ed) {
                                 removeRowAt(i);
-                                return true; // Consume the Backspace event
+                                return true;
                             }
                         }
                     }
@@ -1563,12 +1585,10 @@ public:
         if (!expr_scroll) return;
         QTimer::singleShot(15, this, [this]() {
             if (!expr_scroll || !active_edit) return;
-            // Force the scroll container to synchronously recompute its layout size
             if (expr_scroll->widget() && expr_scroll->widget()->layout()) {
                 expr_scroll->widget()->layout()->activate();
                 expr_scroll->widget()->adjustSize();
             }
-            // Verify active_edit still belongs to a live row before scrolling to it
             for (const auto& r : rows) {
                 if (r.edit == active_edit && r.frame) {
                     expr_scroll->ensureWidgetVisible(r.frame, 0, 16);
@@ -1586,33 +1606,30 @@ public:
     void addRow(const QString& init_expr, bool focus_new = true) {
         auto* row_w = new QFrame();
         row_w->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
-        row_w->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-                             .arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
+        row_w->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; }")
+                             .arg(Theme::BG_PANEL, Theme::BORDER_PANEL));
 
         auto* outer_vl = new QVBoxLayout(row_w);
-        outer_vl->setContentsMargins(8, 4, 8, 4);
+        outer_vl->setContentsMargins(8, 5, 8, 5);
         outer_vl->setSpacing(3);
 
-        // Top line: Row # + Expression Input + Math Preview + (Inline Answer if it fits)
         auto* top_hl = new QHBoxLayout();
         top_hl->setContentsMargins(0, 0, 0, 0);
         top_hl->setSpacing(6);
 
         auto* idx_l = new QLabel(QString::number(rows.size() + 1));
         idx_l->setFixedWidth(20);
-        idx_l->setStyleSheet("color: #64748b; font-family: Monospace; font-weight: bold; border:none;");
+        idx_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
 
-        // Do NOT pass 140 to makeDarkEntry (which sets a fixed width); allow full Expanding/Shrinking!
         auto* ed = makeDarkEntry(init_expr);
         ed->setMinimumWidth(120);
         ed->setMaximumWidth(QWIDGETSIZE_MAX);
         ed->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         ed->installEventFilter(this);
 
-        auto* math_prev = new MathFormulaWidget("", QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_PANEL_ALT), 9);
+        auto* math_prev = new MathFormulaWidget("", QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_PANEL), 9);
         math_prev->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Minimum);
 
-        // Answer bundle (a/b button + result label) that sits inline OR drops to line 2
         auto* res_cont = new QWidget();
         res_cont->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         res_cont->setStyleSheet("background: transparent; border: none;");
@@ -1620,13 +1637,12 @@ public:
         res_hl->setContentsMargins(0, 0, 0, 0);
         res_hl->setSpacing(6);
 
-        auto* frac_btn = makeActionBtn("a/b", Theme::TEXT_SECONDARY, Theme::BG_PANEL);
+        auto* frac_btn = makeActionBtn("a/b", Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
         frac_btn->setVisible(false);
         auto* res_l = new QLabel("= —");
-        // Disable internal word-wrap so `ed` shrinks instead of squishing `res_l` onto 2 internal lines!
         res_l->setWordWrap(false);
         res_l->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-        res_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+        res_l->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
 
         res_hl->addWidget(frac_btn);
         res_hl->addWidget(res_l);
@@ -1636,12 +1652,11 @@ public:
         inline_slot->addWidget(res_cont);
 
         top_hl->addWidget(idx_l);
-        top_hl->addWidget(ed, 1); // Stretch 1 fills leftover width, but shrinks down to needed text width!
+        top_hl->addWidget(ed, 1);
         top_hl->addWidget(math_prev);
         top_hl->addLayout(inline_slot);
         outer_vl->addLayout(top_hl);
 
-        // Second line (hidden unless Input + LaTeX + Answer genuinely exceed total row width)
         auto* wrap_w = new QWidget();
         wrap_w->setStyleSheet("background: transparent; border: none;");
         auto* wrap_hl = new QHBoxLayout(wrap_w);
@@ -1732,12 +1747,10 @@ public:
                 if (it != token_map.end()) {
                     out += it->second;
                 } else {
-                    // For any other multi-part snake_case identifier, format first_rest as first_{rest}
                     size_t us = ident.find('_');
                     if (us != std::string::npos && us + 1 < ident.size()) {
                         std::string head = ident.substr(0, us);
                         std::string tail = ident.substr(us + 1);
-                        // Replace any remaining underscores in tail with commas/spaces
                         for (char& c : tail) if (c == '_') c = ',';
                         out += head + "_{\\mathrm{" + tail + "}}";
                     } else {
@@ -1791,28 +1804,25 @@ public:
             }
 
             if (out.ok) {
-                r.res_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+                r.res_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 12px; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
                 bool has_fr = !out.formatted_frac.empty();
                 r.frac_btn->setVisible(has_fr);
                 std::string disp = (r.use_frac && has_fr) ? out.formatted_frac : out.formatted_dec;
                 r.res_lbl->setText(QString::fromStdString(disp));
             } else {
                 r.frac_btn->setVisible(false);
-                r.res_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; border:none;").arg(Theme::ACCENT_OPEN));
+                r.res_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; border: none;").arg(Theme::ACCENT_OPEN));
                 r.res_lbl->setText(QString::fromStdString("⚠ " + out.error_msg));
             }
 
-            // 1. Measure actual pixel width needed by the typed expression in `r.edit` (plus cursor/padding)
             int typed_w = r.edit->fontMetrics().horizontalAdvance(r.edit->text()) + 36;
             int min_edit_w = std::max(140, typed_w);
 
-            // 2. Measure actual pixel width of the LaTeX preview + Answer bundle
             int latex_w = (show_latex_preview && r.math_prev->isVisible())
                           ? r.math_prev->sizeHint().width() : 0;
             int frac_w  = r.frac_btn->isVisible() ? (r.frac_btn->sizeHint().width() + 8) : 0;
             int ans_w   = r.res_lbl->fontMetrics().horizontalAdvance(r.res_lbl->text()) + 12 + frac_w;
 
-            // 3. Determine real available row width (checking row frame -> tab width -> sensible wide fallback)
             int avail_w = r.frame->width();
             if (avail_w <= 200 && this->width() > 260) {
                 avail_w = this->width() - 40;
@@ -1821,12 +1831,9 @@ public:
                 avail_w = 960;
             }
 
-            // Row overhead: idx_l (20) + margins (16) + 3 layout spacings (18) + safety buffer (10) = 64px
             int overhead_w = 64;
             bool needs_wrap = (min_edit_w + latex_w + ans_w + overhead_w) > avail_w;
 
-            // Keep `r.edit` from being crushed smaller than its typed text if inline,
-            // or let it expand freely on line 1 if the answer wrapped to line 2
             r.edit->setMinimumWidth(needs_wrap ? 120 : std::min(min_edit_w, std::max(140, avail_w / 2)));
 
             if (r.inline_slot && r.wrapped_slot && r.wrapped_row_w && r.res_container) {
@@ -1841,11 +1848,9 @@ public:
                         r.wrapped_row_w->setVisible(false);
                     }
                 }
-                // Only enable word-wrap on `res_lbl` if it is ALREADY on line 2 AND wider than the entire row!
                 r.res_lbl->setWordWrap(needs_wrap && (ans_w > avail_w - 40));
             }
 
-            // Detect if the active row (especially the lowest row) grew taller or wrapped
             if (r.edit == active_edit && r.edit->hasFocus()) {
                 int new_hint_h = r.frame->sizeHint().height();
                 if ((needs_wrap && !was_wrapped) || new_hint_h > prev_hint_h || i + 1 == rows.size()) {
@@ -1862,7 +1867,6 @@ public:
          .arg(QString::fromStdString(PRECISION.fmt(engine.vars["sigma_d"].real())))
          .arg(model->kp).arg(model->ki).arg(model->kd).arg(model->ts));
 
-        // Deferred layout activation + scroll so Qt finishes resizing the wrapped/tall row BEFORE scrolling!
         if (should_autoscroll_active) {
             QTimer::singleShot(0, this, [this]() {
                 if (rows_layout) rows_layout->activate();
@@ -1887,6 +1891,7 @@ public:
         for (const QString& ex : list) addRow(ex, false);
         evaluateAll();
     }
+
 protected:
     void resizeEvent(QResizeEvent* ev) override {
         QWidget::resizeEvent(ev);
@@ -1898,4 +1903,3 @@ protected:
         QTimer::singleShot(0, this, [this]() { evaluateAll(); });
     }
 };
-

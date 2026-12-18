@@ -360,51 +360,22 @@ public:
         right_l->setContentsMargins(0, 0, 0, 0);
         right_l->setSpacing(0);
 
-        auto* plot_hdr_bar = new QFrame();
-        plot_hdr_bar->setStyleSheet(QString(
-            "QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; border-radius: 0px; }"
-        ).arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
-        auto* plot_hdr_v = new QVBoxLayout(plot_hdr_bar);
-        plot_hdr_v->setContentsMargins(10, 6, 10, 6);
-        plot_hdr_v->setSpacing(4);
+        auto* plot_hdr_bar = new PlotHeaderBar("COMPLEX s-PLANE ROOT LOCUS");
+        auto* toggle_panel_btn = plot_hdr_bar->toggle_btn;
+        auto* fit_btn          = plot_hdr_bar->fit_btn;
 
-        auto* plot_top_row = new QHBoxLayout();
-        plot_top_row->setContentsMargins(0, 0, 0, 0);
-        auto* plot_title = new QLabel("Complex s-Plane Root Locus");
-        plot_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border: none;").arg(Theme::TEXT_PRIMARY));
-        auto* fit_btn = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
-        fit_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        auto* toggle_panel_btn = makeActionBtn("«", Theme::TEXT_SECONDARY, Theme::BG_PANEL);
-        toggle_panel_btn->setFixedWidth(26);
-        toggle_panel_btn->setToolTip("Hide / Show Inspector Panel (Ctrl+B)");
-        plot_top_row->addWidget(toggle_panel_btn);
-        plot_top_row->addWidget(plot_title);
-        plot_top_row->addStretch();
-        plot_top_row->addWidget(fit_btn);
-        plot_hdr_v->addLayout(plot_top_row);
-
-        const QString overlay_chk_ss = QString(
-            "QCheckBox { color: %1; font-weight: bold; font-size: 11px; border: none; }"
-        ).arg(Theme::TEXT_SECONDARY);
-
-        auto* chk_rl  = new QCheckBox("Root Locus");   chk_rl->setChecked(true);  chk_rl->setStyleSheet(overlay_chk_ss);
-        auto* chk_as  = new QCheckBox("Asymptotes");   chk_as->setChecked(true);  chk_as->setStyleSheet(overlay_chk_ss);
-        auto* chk_brk = new QCheckBox("Breakaway");    chk_brk->setChecked(true); chk_brk->setStyleSheet(overlay_chk_ss);
-        auto* chk_jw  = new QCheckBox("jω Crossings"); chk_jw->setChecked(true);  chk_jw->setStyleSheet(overlay_chk_ss);
-        auto* chk_dep = new QCheckBox("Dep/Arr ∠");    chk_dep->setChecked(true); chk_dep->setStyleSheet(overlay_chk_ss);
-        chk_tp_show   = new QCheckBox("Test Point");   chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet(overlay_chk_ss);
-        chk_ghost_rl  = new QCheckBox("Ghost RL");     chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet(overlay_chk_ss);
+        auto* chk_rl  = new QCheckBox("Root Locus");   chk_rl->setChecked(true);     chk_rl->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_LOCUS));
+        auto* chk_as  = new QCheckBox("Asymptotes");   chk_as->setChecked(true);     chk_as->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_ASYMP));
+        auto* chk_brk = new QCheckBox("Breakaway");    chk_brk->setChecked(true);    chk_brk->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_PID));
+        auto* chk_jw  = new QCheckBox("jω Crossings"); chk_jw->setChecked(true);     chk_jw->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_IMAG));
+        auto* chk_dep = new QCheckBox("Dep/Arr ∠");    chk_dep->setChecked(true);    chk_dep->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_ZERO));
+        chk_tp_show   = new QCheckBox("Test Point");   chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_ARROW));
+        chk_ghost_rl  = new QCheckBox("Ghost RL");     chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::TEXT_SECONDARY));
         chk_ghost_rl->setToolTip("Overlay the uncompensated G(s)H(s) locus as a dashed reference curve.");
 
-        auto* chk_flow = new FlowLayout(nullptr, 0, 12, 4);
-        chk_flow->addWidget(chk_ghost_rl);
-        chk_flow->addWidget(chk_rl);
-        chk_flow->addWidget(chk_as);
-        chk_flow->addWidget(chk_brk);
-        chk_flow->addWidget(chk_jw);
-        chk_flow->addWidget(chk_dep);
-        chk_flow->addWidget(chk_tp_show);
-        plot_hdr_v->addLayout(chk_flow);
+        for (QCheckBox* w : {chk_ghost_rl, chk_rl, chk_as, chk_brk, chk_jw, chk_dep, chk_tp_show}) {
+            plot_hdr_bar->addControl(w);
+        }
         right_l->addWidget(plot_hdr_bar);
 
         canvas = new ComplexPlaneCanvas(false);

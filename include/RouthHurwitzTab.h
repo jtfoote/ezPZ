@@ -393,24 +393,27 @@ public:
         auto* root_l = new QHBoxLayout(this);
         root_l->setContentsMargins(0, 0, 0, 0);
         auto* splitter = new QSplitter(Qt::Horizontal, this);
+        splitter->setHandleWidth(2);
         root_l->addWidget(splitter);
 
         // Left Control & Telemetry Column
         auto* left_w = new QWidget();
         auto* left_v = new QVBoxLayout(left_w);
-        left_v->setContentsMargins(0, 0, 6, 0);
-        left_v->setSpacing(6);
+        left_v->setContentsMargins(0, 0, 0, 0);
+        left_v->setSpacing(0);
 
-        // 1. Characteristic Polynomial Input & Mode Card
+        const QString combo_ss = QString(
+            "QComboBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 6px; font-weight: bold; font-size: 11px; }"
+            "QComboBox:hover { border-color: %4; }"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BORDER_FOCUS);
+
+        // 1. Characteristic Polynomial Input & Mode Section
         auto* cfg_card = makeCard();
         auto* cl = new QVBoxLayout(cfg_card);
         cl->setContentsMargins(10, 8, 10, 8);
-        cl->setSpacing(5);
+        cl->setSpacing(6);
 
-        auto* t1 = new QLabel("Characteristic Equation  P(s; K) = 0");
-        t1->setWordWrap(true);
-        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        cl->addWidget(t1);
+        cl->addWidget(makeSectionHeader("Characteristic Equation  P(s; K) = 0"));
 
         source_combo = new QComboBox();
         source_combo->setMinimumWidth(140);
@@ -420,43 +423,43 @@ public:
             "Synced Active Closed-Loop:  1 + C(s)G(s)H(s) = 0",
             "Custom Symbolic Polynomial:  P(s; K) = 0"
         });
-        source_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 4px 6px; font-weight: bold; font-size: 11px;")
-                                    .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        source_combo->setStyleSheet(combo_ss);
         cl->addWidget(source_combo);
 
         auto* p_row1 = new QHBoxLayout();
+        p_row1->setContentsMargins(0, 0, 0, 0);
+        p_row1->setSpacing(6);
         auto* p_lbl = new QLabel("P(s; K) =");
-        p_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
+        p_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
         custom_poly_edit = makeDarkEntry("s^4 + 6s^3 + 21s^2 + (26 + K)s + 6K");
         p_row1->addWidget(p_lbl);
         p_row1->addWidget(custom_poly_edit, 1);
         cl->addLayout(p_row1);
 
-        auto* p_row2 = new QHBoxLayout();
+        auto* p_row2 = new FlowLayout(nullptr, 0, 6, 4);
         auto* k_lbl = new QLabel("Eval @ K =");
-        k_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
+        k_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
         k_eval_edit = makeDarkEntry("10.0", 65);
-        auto* solve_btn = makeActionBtn("Build Routh Array", Theme::ACCENT_PID);
+        auto* solve_btn = makeActionBtn("Build Routh Array", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         p_row2->addWidget(k_lbl);
         p_row2->addWidget(k_eval_edit);
-        p_row2->addStretch();
         p_row2->addWidget(solve_btn);
         cl->addLayout(p_row2);
 
         // Quick Textbook Presets Row
-        auto* pr_row = new FlowLayout(nullptr, 0, 6, 4);
+        auto* pr_row = new FlowLayout(nullptr, 0, 5, 4);
         auto* pr_lbl = new QLabel("Presets:");
-        pr_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        pr_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         pr_row->addWidget(pr_lbl);
 
         for (const auto& [b_txt, poly_str, k_str] : std::vector<std::tuple<QString, QString, QString>>{
-            {"K-Range (4th Order)", "s^4 + 6s^3 + 21s^2 + (26 + K)s + 6K", "16.41"},
-            {"Case 1: 0 in Col 1 (ε)", "s^5 + 2s^4 + 2s^3 + 4s^2 + 11s + 10", "1.0"},
-            {"Case 2: Row of Zeros (A(s))", "s^5 + 2s^4 + 24s^3 + 48s^2 - 25s - 50", "1.0"},
-            {"Sustained jω Osc", "s^3 + 2s^2 + 4s + 8", "1.0"}
+            {"K-Range (4th)", "s^4 + 6s^3 + 21s^2 + (26 + K)s + 6K", "16.41"},
+            {"Case 1 (ε)", "s^5 + 2s^4 + 2s^3 + 4s^2 + 11s + 10", "1.0"},
+            {"Case 2 (A(s))", "s^5 + 2s^4 + 24s^3 + 48s^2 - 25s - 50", "1.0"},
+            {"jω Osc", "s^3 + 2s^2 + 4s + 8", "1.0"}
         }) {
-            auto* b = makeActionBtn(b_txt, Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
+            auto* b = makeActionBtn(b_txt, Theme::TEXT_SECONDARY, Theme::BG_INPUT);
             connect(b, &QPushButton::clicked, this, [this, poly_str, k_str]() {
                 updating_ui = true;
                 source_combo->setCurrentIndex(2);
@@ -474,46 +477,60 @@ public:
         cl->addWidget(char_eq_math_w);
         left_v->addWidget(cfg_card);
 
-        // 2. Stability Verdict & K-Range Telemetry Card
+        // 2. Stability Verdict & K-Range Telemetry Section
         auto* tel_card = makeCard();
         auto* tl = new QVBoxLayout(tel_card);
         tl->setContentsMargins(10, 8, 10, 8);
         tl->setSpacing(6);
 
-        auto* t2 = new QLabel("Stability Verdict, Pole Distribution & K-Limits");
-        t2->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        t2->setWordWrap(true);
-        tl->addWidget(t2);
+        tl->addWidget(makeSectionHeader("Stability Verdict & K-Limits"));
 
         verdict_banner = new QFrame();
+        verdict_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
         auto* bl = new QVBoxLayout(verdict_banner);
         bl->setContentsMargins(10, 6, 10, 6);
-        auto* btop = new QHBoxLayout();
+        bl->setSpacing(3);
+
+        auto* btop = new FlowLayout(nullptr, 0, 8, 2);
         banner_title = new QLabel("BIBO STABLE");
         banner_right = new QLabel("0 Sign Changes");
-        btop->addWidget(banner_title); btop->addStretch(); btop->addWidget(banner_right);
+        btop->addWidget(banner_title);
+        btop->addWidget(banner_right);
+
         banner_sub = new QLabel();
         banner_sub->setWordWrap(true);
+        banner_sub->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
         bl->addLayout(btop);
         bl->addWidget(banner_sub);
         tl->addWidget(verdict_banner);
 
         auto* sgrid = new QGridLayout();
+        sgrid->setContentsMargins(0, 2, 0, 0);
+        sgrid->setHorizontalSpacing(8);
+        sgrid->setVerticalSpacing(6);
         auto makeStat = [&](int r, int c, const QString& title, QLabel*& out, const QString& col) {
-            auto* b = makeCard();
-            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 3px; padding: 5px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            auto* b = new QFrame();
+            b->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; }")
+                             .arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
             auto* vl = new QVBoxLayout(b);
-            vl->setContentsMargins(6, 4, 6, 4);
-            auto* l = new QLabel(title); l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
-            out = new QLabel("—"); out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(col));
-            l->setWordWrap(true); out->setWordWrap(true);
-            vl->addWidget(l); vl->addWidget(out);
+            vl->setContentsMargins(6, 5, 6, 5);
+            vl->setSpacing(2);
+            auto* l = new QLabel(title);
+            l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+            l->setWordWrap(true);
+            out = new QLabel("—");
+            out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border: none;").arg(col));
+            out->setWordWrap(true);
+            vl->addWidget(l);
+            vl->addWidget(out);
             sgrid->addWidget(b, r, c);
         };
-        makeStat(0, 0, "RHP UNSTABLE POLES (Sign Flips)", stat_rhp, Theme::ACCENT_POLE);
-        makeStat(0, 1, "LHP STABLE POLES (Re(s) < 0)",    stat_lhp, Theme::ACCENT_ZERO);
-        makeStat(1, 0, "jω-AXIS MARGINAL ROOTS",          stat_jw,  Theme::ACCENT_PID);
-        makeStat(1, 1, "CRITICAL GAIN K_crit & ω_osc",    stat_krange, Theme::ACCENT_LOCUS);
+        makeStat(0, 0, "RHP POLES (SIGN FLIPS)", stat_rhp,    Theme::ACCENT_POLE);
+        makeStat(0, 1, "LHP STABLE POLES",       stat_lhp,    Theme::ACCENT_ZERO);
+        makeStat(1, 0, "jω-AXIS MARGINAL ROOTS", stat_jw,     Theme::ACCENT_PID);
+        makeStat(1, 1, "CRITICAL K_crit & ω_osc", stat_krange, Theme::ACCENT_LOCUS);
+        sgrid->setColumnStretch(0, 1);
+        sgrid->setColumnStretch(1, 1);
         tl->addLayout(sgrid);
 
         aux_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_PID), QColor(Theme::BG_INPUT), 10);
@@ -522,27 +539,42 @@ public:
 
         roots_list_lbl = new QLabel();
         roots_list_lbl->setWordWrap(true);
-        roots_list_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 10px; padding: 6px; border-radius: 3px; border: 1px solid %3;")
-                                      .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
-        verdict_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        roots_list_lbl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        roots_list_lbl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+        roots_list_lbl->setStyleSheet(QString(
+            "QLabel { background-color: %1; color: %2; font-family: Monospace; font-size: 10px; "
+            "padding: 6px 8px; border: none; border-left: 3px solid %3; }"
+        ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
         tl->addWidget(roots_list_lbl);
         left_v->addWidget(tel_card);
         left_v->addStretch(1);
 
-        // Right Panel: Interactive Routh-Hurwitz Array Table + Segmented Symbolic/Numeric Toggle
-        auto* right_card = makeCard();
-        auto* rl = new QVBoxLayout(right_card);
-        rl->setContentsMargins(12, 10, 12, 10);
+        // Right Panel: Flush Header Strip + Borderless Routh-Hurwitz Array Table
+        auto* right_w = new QWidget();
+        auto* rl = new QVBoxLayout(right_w);
+        rl->setContentsMargins(0, 0, 0, 0);
+        rl->setSpacing(0);
 
-        auto* r_hdr = new QHBoxLayout();
-        auto* rt = new QLabel("Routh-Hurwitz Array");
-        rt->setWordWrap(true);
-        rt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
+        auto* hdr_bar = new QFrame();
+        hdr_bar->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; }"
+        ).arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+        auto* r_hdr = new QHBoxLayout(hdr_bar);
+        r_hdr->setContentsMargins(10, 6, 10, 6);
+        r_hdr->setSpacing(8);
+
+        auto* toggle_panel_btn = makeActionBtn("«", Theme::TEXT_SECONDARY, Theme::BG_PANEL);
+        toggle_panel_btn->setFixedWidth(26);
+        toggle_panel_btn->setToolTip("Hide / Show Inspector Panel (Ctrl+B)");
+
+        auto* rt = new QLabel("ROUTH-HURWITZ ARRAY");
+        rt->setStyleSheet(QString(
+            "QLabel { background: transparent; color: %1; font-weight: bold; font-size: 11px; letter-spacing: 0.6px; border: none; }"
+        ).arg(Theme::TEXT_SECONDARY));
 
         cell_mode_seg = new QFrame();
-        cell_mode_seg->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 3px; }")
-                                     .arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+        cell_mode_seg->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: 1px solid %2; border-radius: 2px; }"
+        ).arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
         auto* seg_l = new QHBoxLayout(cell_mode_seg);
         seg_l->setContentsMargins(1, 1, 1, 1);
         seg_l->setSpacing(1);
@@ -555,25 +587,37 @@ public:
         seg_l->addWidget(view_sym_btn);
         seg_l->addWidget(view_num_btn);
 
+        r_hdr->addWidget(toggle_panel_btn);
         r_hdr->addWidget(rt);
         r_hdr->addStretch(1);
         r_hdr->addWidget(cell_mode_seg);
-        rl->addLayout(r_hdr);
+        rl->addWidget(hdr_bar);
         refreshCellModeButtonsStyle();
 
         auto* scroll = new QScrollArea();
         scroll->setWidgetResizable(true);
-        scroll->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 4px;").arg(Theme::BG_PLOT, Theme::BORDER_PANEL));
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setStyleSheet(QString("QScrollArea { background-color: %1; border: none; }").arg(Theme::BG_PLOT));
         table_container = new QWidget();
+        table_container->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PLOT));
         routh_grid = new QGridLayout(table_container);
         routh_grid->setAlignment(Qt::AlignTop | Qt::AlignLeft);
         routh_grid->setContentsMargins(14, 12, 14, 12);
-        routh_grid->setHorizontalSpacing(12);
+        routh_grid->setHorizontalSpacing(10);
         routh_grid->setVerticalSpacing(6);
         scroll->setWidget(table_container);
         rl->addWidget(scroll, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
+        auto* left_scroll = wrapInLeftScroll(left_w, 300);
+        configureMainSplitter(splitter, left_scroll, right_w, false);
+        auto toggleInspector = [left_scroll, toggle_panel_btn]() {
+            bool show = !left_scroll->isVisible();
+            left_scroll->setVisible(show);
+            toggle_panel_btn->setText(show ? "«" : "»");
+        };
+        connect(toggle_panel_btn, &QPushButton::clicked, this, toggleInspector);
+        auto* sc_panel = new QShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier, Qt::Key_B)), this);
+        connect(sc_panel, &QShortcut::activated, this, toggleInspector);
 
         connect(source_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
             if (updating_ui) return;
@@ -645,7 +689,6 @@ public:
             model->routh_custom_poly = custom_poly_edit->text().toStdString();
         }
 
-        // Disable direct editing of P(s; K) in synced modes (0 & 1) and Eval @ K in fixed closed-loop mode (1)
         custom_poly_edit->setReadOnly(mode != 2);
         custom_poly_edit->setEnabled(mode == 2);
         k_eval_edit->setEnabled(mode != 1);
@@ -655,7 +698,6 @@ public:
         std::vector<double> p0, pk;
         try {
             if (mode == 0) {
-                // 1 + K * L_monic(s) = 0 -> Den_L(s) + K * (Kg * Kh * Num_L(s)) = 0
                 auto lp = model->effectiveLoopPolesS();
                 auto lz = model->effectiveLoopZerosS();
                 double base_g = model->plant_gain * (model->unity_feedback_s ? 1.0 : model->h_gain);
@@ -667,7 +709,6 @@ public:
                 for (size_t i = 0; i < d_poly.size(); ++i) p0[deg - d_poly.size() + i] = d_poly[i].real();
                 for (size_t i = 0; i < n_poly.size(); ++i) pk[deg - n_poly.size() + i] = n_poly[i].real();
             } else if (mode == 1) {
-                // Active Closed-Loop: 1 + C(s)G(s)H(s) = 0 (supports PID, Filtered PID N, & Lead/Lag!)
                 auto [num_g, den_g] = ComplexTransferFunctionSimulator::buildPlantPolynomials(model->poles, model->zeros, model->plant_gain);
                 auto [num_c, den_c] = model->activeControllerPolynomialsS();
                 Poly num_h = {Complex(1.0, 0.0)}, den_h = {Complex(1.0, 0.0)};
@@ -683,7 +724,12 @@ public:
                 std::tie(p0, pk) = RouthHurwitzEngine::parseSymbolicSPoly(model->routh_custom_poly);
             }
         } catch (const std::exception& e) {
+            verdict_banner->setStyleSheet(QString(
+                "QFrame { background-color: %1; border: none; border-left: 3px solid %2; border-radius: 0px; }"
+            ).arg(Theme::BG_PANEL_ALT, Theme::BANNER_ERR_BD));
+            banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::BANNER_ERR_FG));
             banner_title->setText("POLYNOMIAL PARSE ERROR");
+            banner_right->setText("");
             banner_sub->setText(QString::fromStdString(e.what()));
             return;
         }
@@ -705,7 +751,6 @@ public:
         }
         std::string sym_poly_s = BlockDiagramAlgebraEngine::formatPoly2DSK(p0_c, pk_c, p2_c);
 
-        // Mirror synced polynomial into custom_poly_edit so the read-only text box never shows stale text!
         if (mode != 2) {
             QSignalBlocker blk(custom_poly_edit);
             custom_poly_edit->setText(QString::fromStdString(sym_poly_s));
@@ -724,20 +769,21 @@ public:
             aux_math_w->setVisible(false);
         }
 
-        bool is_stable = (res.sign_changes == 0 && res.rhp_poles == 0 && res.jw_poles == 0);
+        bool is_stable   = (res.sign_changes == 0 && res.rhp_poles == 0 && res.jw_poles == 0);
         bool is_marginal = (res.sign_changes == 0 && res.rhp_poles == 0 && res.jw_poles > 0);
 
-        QString bg = is_stable ? Theme::BANNER_OK_BG : (is_marginal ? Theme::BANNER_WARN_BG : Theme::BANNER_ERR_BG);
         QString bd = is_stable ? Theme::BANNER_OK_BD : (is_marginal ? Theme::BANNER_WARN_BD : Theme::BANNER_ERR_BD);
         QString fg = is_stable ? Theme::BANNER_OK_FG : (is_marginal ? Theme::BANNER_WARN_FG : Theme::BANNER_ERR_FG);
 
-        verdict_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }").arg(bg, bd));
-        banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(fg));
-        banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_PRIMARY));
-        banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(fg));
+        verdict_banner->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-left: 3px solid %2; border-radius: 0px; }"
+        ).arg(Theme::BG_PANEL_ALT, bd));
+        banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
+        banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
+        banner_sub->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
 
         banner_title->setText(is_stable ? "BIBO STABLE (All Roots in LHP)"
-                                        : (is_marginal ? "MARGINALLY STABLE (Roots on jω-Axis)"
+                                        : (is_marginal ? "MARGINALLY STABLE (jω-Axis Roots)"
                                                        : "UNSTABLE SYSTEM (RHP Poles Present)"));
         banner_right->setText(QString("%1 Col-1 Sign Change(s)").arg(res.sign_changes));
         banner_sub->setText(QString::fromStdString(
@@ -775,22 +821,20 @@ public:
         int num_cols = static_cast<int>(res.rows[0].vals.size());
         bool use_latex_sym = res.has_k_analysis && show_symbolic_cells;
 
-        // Column Headers
-        auto* h_pow = new QLabel("Row");
-        h_pow->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_MUTED));
+        auto* h_pow = new QLabel("ROW");
+        h_pow->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.5px; border: none;").arg(Theme::TEXT_MUTED));
         routh_grid->addWidget(h_pow, 0, 0);
 
         for (int c = 0; c < num_cols; ++c) {
-            auto* hc = new QLabel(c == 0 ? "Col 1 (Pivot)" : QString("Col %1").arg(c + 1));
-            hc->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;")
+            auto* hc = new QLabel(c == 0 ? "COL 1 (PIVOT)" : QString("COL %1").arg(c + 1));
+            hc->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.5px; border: none;")
                               .arg(c == 0 ? Theme::ACCENT_PID : Theme::TEXT_SECONDARY));
             routh_grid->addWidget(hc, 0, c + 1);
         }
-        auto* h_note = new QLabel("Status");
-        h_note->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::TEXT_MUTED));
+        auto* h_note = new QLabel("STATUS");
+        h_note->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.5px; border: none;").arg(Theme::TEXT_MUTED));
         routh_grid->addWidget(h_note, 0, num_cols + 1);
 
-        // Populate Routh Rows
         for (size_t r = 0; r < res.rows.size(); ++r) {
             const auto& row = res.rows[r];
             auto* p_lbl = new MathFormulaWidget(QString::fromStdString(row.label),
@@ -811,7 +855,7 @@ public:
                 if (cell_has_sym) {
                     auto* box = new QFrame();
                     box->setMinimumWidth(110);
-                    box->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 3px; }")
+                    box->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 2px; }")
                                        .arg(bg_c, bd_c));
                     auto* bl_cell = new QHBoxLayout(box);
                     bl_cell->setContentsMargins(8, 3, 8, 3);
@@ -837,7 +881,7 @@ public:
                     cell->setMinimumWidth(95);
                     cell->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
                     cell->setStyleSheet(QString(
-                        "background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 4px 10px; font-family: Monospace; font-weight: bold; font-size: 12px;"
+                        "background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 4px 10px; font-family: Monospace; font-weight: bold; font-size: 12px;"
                     ).arg(bg_c, fg_c, bd_c));
                     routh_grid->addWidget(cell, static_cast<int>(r + 1), c + 1);
                 }
@@ -848,7 +892,7 @@ public:
                 note_txt = (note_txt.isEmpty() ? "" : note_txt + "  •  ") + "SIGN CHANGE (RHP Pole)";
             }
             auto* n_lbl = new QLabel(note_txt.isEmpty() ? "—" : note_txt);
-            n_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;")
+            n_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;")
                                  .arg(row.sign_changed ? Theme::ACCENT_POLE : (!row.special_note.empty() ? Theme::ACCENT_PID : Theme::TEXT_MUTED)));
             routh_grid->addWidget(n_lbl, static_cast<int>(r + 1), num_cols + 1);
         }

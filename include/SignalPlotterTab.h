@@ -520,10 +520,12 @@ private:
             // Show CH2 (primary output) voltage/value scale on left axis
             if (j % 2 == 0) {
                 double div_from_mid = (j - NY_DIV * 0.5);
-                double ch2_val = div_from_mid * ch2_div - data.ch2_offset;
+                double active_div = data.nonlin_enabled ? ch2_div : ch1_div;
+                double active_off = data.nonlin_enabled ? data.ch2_offset : data.ch1_offset;
+                double axis_val = div_from_mid * active_div - active_off;
                 p.setPen(QColor(data.nonlin_enabled ? Theme::ACCENT_PID : Theme::ACCENT_ZERO));
                 p.drawText(QRectF(2, y_px - 8, r.left() - 18, 16), Qt::AlignRight | Qt::AlignVCenter,
-                           QString::number(std::abs(ch2_val) < 1e-9 ? 0.0 : ch2_val, 'g', 3));
+                           QString::number(std::abs(axis_val) < 1e-9 ? 0.0 : axis_val, 'g', 3));
             }
         }
 
@@ -554,16 +556,22 @@ private:
             return r.center().y() - (div / double(NY_DIV)) * r.height();
         };
 
+        auto mapY_Primary = [&](double v) {
+            return data.nonlin_enabled ? mapY_CH2(v) : mapY_CH1(v);
+        };
+
         // Draw Channel Ground/Offset Reference Markers (1▶ and 2▶) on left bezel
         p.setFont(QFont("Monospace", 8, QFont::Bold));
-        if (show_input_overlay && data.nonlin_enabled) {
+        if (!data.nonlin_enabled || show_input_overlay) {
             double y_gnd1 = std::clamp(mapY_CH1(0.0), r.top() + 6.0, r.bottom() - 6.0);
             p.setPen(QColor(Theme::ACCENT_ZERO));
             p.drawText(QRectF(r.left() - 16, y_gnd1 - 7, 16, 14), Qt::AlignRight | Qt::AlignVCenter, "1▶");
         }
-        double y_gnd2 = std::clamp(mapY_CH2(0.0), r.top() + 6.0, r.bottom() - 6.0);
-        p.setPen(QColor(data.nonlin_enabled ? Theme::ACCENT_PID : Theme::ACCENT_ZERO));
-        p.drawText(QRectF(r.left() - 16, y_gnd2 - 7, 16, 14), Qt::AlignRight | Qt::AlignVCenter, "2▶");
+        if (data.nonlin_enabled) {
+            double y_gnd2 = std::clamp(mapY_CH2(0.0), r.top() + 6.0, r.bottom() - 6.0);
+            p.setPen(QColor(Theme::ACCENT_PID));
+            p.drawText(QRectF(r.left() - 16, y_gnd2 - 7, 16, 14), Qt::AlignRight | Qt::AlignVCenter, "2▶");
+        }
 
         // Top Oscilloscope Readout Bar (CH1, CH2, Time/div, Pos)
         p.setFont(QFont("Monospace", 8, QFont::Bold));
@@ -600,11 +608,11 @@ private:
                 }
                 double px = mapX(t_val);
                 if (i == 0) {
-                    path_even.moveTo(px, mapY_CH2(0.5 * (y_pos + y_neg)));
-                    path_odd.moveTo(px,  mapY_CH2(0.5 * (y_pos - y_neg)));
+                    path_even.moveTo(px, mapY_Primary(0.5 * (y_pos + y_neg)));
+                    path_odd.moveTo(px,  mapY_Primary(0.5 * (y_pos - y_neg)));
                 } else {
-                    path_even.lineTo(px, mapY_CH2(0.5 * (y_pos + y_neg)));
-                    path_odd.lineTo(px,  mapY_CH2(0.5 * (y_pos - y_neg)));
+                    path_even.lineTo(px, mapY_Primary(0.5 * (y_pos + y_neg)));
+                    path_odd.lineTo(px,  mapY_Primary(0.5 * (y_pos - y_neg)));
                 }
             }
             p.setPen(QPen(QColor(Theme::ACCENT_OPEN), 1.3, Qt::DashLine));
@@ -625,7 +633,7 @@ private:
             }
             QPainterPath path_out;
             for (size_t i = 0; i < N; ++i) {
-                double px = mapX(data.t_grid[i]), py = mapY_CH2(data.y_out[i].real());
+                double px = mapX(data.t_grid[i]), py = mapY_Primary(data.y_out[i].real());
                 if (i == 0) path_out.moveTo(px, py); else path_out.lineTo(px, py);
             }
             p.setPen(QPen(QColor(data.nonlin_enabled ? Theme::ACCENT_PID : Theme::ACCENT_ZERO), 2.1));
@@ -635,7 +643,7 @@ private:
             if (data.sampling_sim_enabled && data.y_recon.size() == N) {
                 QPainterPath path_rec;
                 for (size_t i = 0; i < N; ++i) {
-                    double px = mapX(data.t_grid[i]), py = mapY_CH2(data.y_recon[i]);
+                    double px = mapX(data.t_grid[i]), py = mapY_Primary(data.y_recon[i]);
                     if (i == 0) path_rec.moveTo(px, py); else path_rec.lineTo(px, py);
                 }
                 p.setPen(QPen(QColor(Theme::ACCENT_OPEN), 2.2)); // Bright gold reconstructed wave
@@ -647,7 +655,7 @@ private:
                 for (size_t k = 0; k < data.t_samples.size(); ++k) {
                     if (data.t_samples[k] < t_min || data.t_samples[k] > t_max) continue;
                     double sx = mapX(data.t_samples[k]);
-                    double sy = mapY_CH2(data.y_samples[k]);
+                    double sy = mapY_Primary(data.y_samples[k]);
                     p.drawLine(QPointF(sx, y0_ch2), QPointF(sx, sy));
                 }
                 p.setPen(QPen(QColor(Theme::BG_PLOT), 1.2));
@@ -655,14 +663,14 @@ private:
                 for (size_t k = 0; k < data.t_samples.size(); ++k) {
                     if (data.t_samples[k] < t_min || data.t_samples[k] > t_max) continue;
                     double sx = mapX(data.t_samples[k]);
-                    double sy = mapY_CH2(data.y_samples[k]);
+                    double sy = mapY_Primary(data.y_samples[k]);
                     p.drawEllipse(QPointF(sx, sy), 4.2, 4.2);
                 }
             }
 
         } else {
             double y0_ch1 = mapY_CH1(0.0);
-            double y0_ch2 = mapY_CH2(0.0);
+            double y0_ch2 = mapY_Primary(0.0);
             for (size_t i = 0; i < N; ++i) {
                 double px = mapX(data.t_grid[i]);
                 if (data.nonlin_enabled && show_input_overlay) {
@@ -672,7 +680,7 @@ private:
                     p.setBrush(QColor(Theme::ACCENT_ZERO));
                     p.drawEllipse(QPointF(px - 2, py_in), 3.0, 3.0);
                 }
-                double py_out = mapY_CH2(data.y_out[i].real());
+                double py_out = mapY_Primary(data.y_out[i].real());
                 QColor col = QColor(data.nonlin_enabled ? Theme::ACCENT_PID : Theme::ACCENT_ZERO);
                 p.setPen(QPen(col, 1.8));
                 p.drawLine(QPointF(px, y0_ch2), QPointF(px, py_out));
@@ -981,6 +989,20 @@ public:
     QTimer *spectrum_timer;
     bool updating_ui = false;
 
+    static QString fmtTelRows(const std::vector<QStringList>& rows) {
+        const QString sep = QString(QChar(0x00A0)) + "| ";
+        QStringList lines;
+        for (const auto& row : rows) {
+            QStringList glued;
+            for (QString item : row) {
+                item.replace(' ', QChar(0x00A0));
+                glued << item;
+            }
+            lines << glued.join(sep);
+        }
+        return lines.join('\n');
+    }
+
     explicit SignalPlotterTab(SharedSystemModel* m, QWidget* parent = nullptr)
         : QWidget(parent), model(m)
     {
@@ -992,37 +1014,55 @@ public:
         auto* root_layout = new QHBoxLayout(this);
         root_layout->setContentsMargins(0, 0, 0, 0);
         auto* splitter = new QSplitter(Qt::Horizontal, this);
+        splitter->setHandleWidth(2);
         root_layout->addWidget(splitter);
 
         auto* left_w = new QWidget();
         auto* left_v = new QVBoxLayout(left_w);
-        left_v->setContentsMargins(0, 0, 6, 0);
-        left_v->setSpacing(6);
+        left_v->setContentsMargins(0, 0, 0, 0);
+        left_v->setSpacing(0);
+
+        const QString combo_ss = QString(
+            "QComboBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 6px; font-weight: bold; font-size: 10px; }"
+            "QComboBox:hover { border-color: %4; }"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BORDER_FOCUS);
+
+        const QString radio_ss = QString(
+            "QRadioButton { color: %1; font-weight: bold; font-size: 10px; border: none; }"
+            "QRadioButton:checked { color: %2; }"
+        ).arg(Theme::TEXT_SECONDARY, Theme::TEXT_PRIMARY);
 
         // =====================================================================
-        // CARD 1: Input Signal x(t) / x[n]
+        // SECTION 1: Input Signal x(t) / x[n]
         // =====================================================================
         auto* sig_card = makeCard();
         auto* sig_l = new QVBoxLayout(sig_card);
-        sig_l->setContentsMargins(10, 7, 10, 7);
-        sig_l->setSpacing(4);
+        sig_l->setContentsMargins(10, 8, 10, 8);
+        sig_l->setSpacing(6);
 
-        auto* hdr1 = new FlowLayout(nullptr, 0, 8, 4);
-        auto* t1 = new QLabel("1. Input Signal  x(t) / x[n]");
-        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
-        cont_radio = new QRadioButton("Continuous x(t)"); cont_radio->setChecked(true);
-        disc_radio = new QRadioButton("Discrete x[n]");
-        for (auto* rb : {cont_radio, disc_radio}) {
-            rb->setStyleSheet(QString("QRadioButton { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::TEXT_PRIMARY));
-        }
-        auto* eval_btn = makeActionBtn("Plot Signal ➔", Theme::ACCENT_PID);
-        hdr1->addWidget(t1); hdr1->addWidget(cont_radio); hdr1->addWidget(disc_radio); hdr1->addWidget(eval_btn);
+        auto* hdr1 = new QHBoxLayout();
+        hdr1->setContentsMargins(0, 0, 0, 0);
+        auto* eval_btn = makeActionBtn("Plot", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        eval_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        hdr1->addWidget(makeSectionHeader("Input Signal  x(t) / x[n]"), 1);
+        hdr1->addWidget(eval_btn);
         sig_l->addLayout(hdr1);
 
+        auto* dom_row = new FlowLayout(nullptr, 0, 10, 2);
+        cont_radio = new QRadioButton("Continuous x(t)"); cont_radio->setChecked(true);
+        disc_radio = new QRadioButton("Discrete x[n]");
+        for (auto* rb : {cont_radio, disc_radio}) rb->setStyleSheet(radio_ss);
+        dom_row->addWidget(cont_radio);
+        dom_row->addWidget(disc_radio);
+        sig_l->addLayout(dom_row);
+
         auto* eq_grid = new QGridLayout();
+        eq_grid->setContentsMargins(0, 0, 0, 0);
+        eq_grid->setHorizontalSpacing(6);
         eq_grid->setVerticalSpacing(4);
+
         auto* pre_lbl = new QLabel("Preset:");
-        pre_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;");
+        pre_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         preset_combo = new QComboBox();
         preset_combo->addItems({
             "Single Tone:   A * cos(2*pi*B*t)",
@@ -1034,22 +1074,21 @@ public:
             "Square Harmonics:   A*sin(2*pi*B*t) + (A/3)*sin(6*pi*B*t) + (A/5)*sin(10*pi*B*t)",
             "Linear Chirp:   A * cos(2*pi * (B*t + C*t^2))"
         });
-        preset_combo->setStyleSheet(QString("background-color: %1; color: %2; padding: 3px; font-weight: bold; font-size: 10px;")
-                                    .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY));
-        preset_combo->setMinimumWidth(120);
+        preset_combo->setStyleSheet(combo_ss);
+        preset_combo->setMinimumWidth(110);
         preset_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 
         auto* eq_lbl = new QLabel("x(t) =");
-        eq_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+        eq_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
         x_expr_edit = makeDarkEntry("A * cos(2*pi*B*t)");
-        x_expr_edit->setStyleSheet(x_expr_edit->styleSheet() + "font-size: 12px; padding: 4px;");
 
         eq_grid->addWidget(pre_lbl, 0, 0); eq_grid->addWidget(preset_combo, 0, 1);
         eq_grid->addWidget(eq_lbl,  1, 0); eq_grid->addWidget(x_expr_edit,  1, 1);
+        eq_grid->setColumnStretch(1, 1);
         sig_l->addLayout(eq_grid);
 
-        auto* fn_hint = new QLabel("Use symbols A, B, C, D to auto-spawn sliders • Functions: u(t), delta(t), rect(t), tri(t), sinc(t), ramp(t)");
-        fn_hint->setStyleSheet("color: #64748b; font-size: 9px; border:none;");
+        auto* fn_hint = new QLabel("Symbols A–D auto-spawn sliders • Functions: u(t), delta(t), rect(t), tri(t), sinc(t), ramp(t)");
+        fn_hint->setStyleSheet(QString("color: %1; font-size: 9px; border: none;").arg(Theme::TEXT_MUTED));
         fn_hint->setWordWrap(true);
         sig_l->addWidget(fn_hint);
 
@@ -1058,15 +1097,13 @@ public:
         left_v->addWidget(sig_card);
 
         // =====================================================================
-        // CARD 2: Dynamic Signal Parameter Sliders (A, B, C, D)
+        // SECTION 2: Dynamic Signal Parameter Sliders (A, B, C, D)
         // =====================================================================
         param_card = makeCard();
         auto* param_l = new QVBoxLayout(param_card);
-        param_l->setContentsMargins(10, 5, 10, 5);
-        param_l->setSpacing(2);
-        auto* t2 = new QLabel("2. Active Signal Term Sliders  (Auto-detected from Equation)");
-        t2->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ASYMP));
-        param_l->addWidget(t2);
+        param_l->setContentsMargins(10, 8, 10, 8);
+        param_l->setSpacing(4);
+        param_l->addWidget(makeSectionHeader("Signal Term Sliders"));
 
         struct SliderDef { std::string sym; double val, min_v, max_v; };
         std::vector<SliderDef> defs = {
@@ -1082,40 +1119,38 @@ public:
             row.row_widget = new QWidget();
             auto* rl = new QHBoxLayout(row.row_widget);
             rl->setContentsMargins(0, 1, 0, 1);
-            rl->setSpacing(5);
+            rl->setSpacing(4);
 
-            auto* lbl = new QLabel(QString::fromStdString(defs[i].sym + " ="));
-            lbl->setFixedWidth(26);
-            lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+            auto* lbl = new QLabel(QString::fromStdString(defs[i].sym + ":"));
+            lbl->setFixedWidth(20);
+            lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
 
-            row.val_edit = makeDarkEntry(QString::number(defs[i].val), 52);
-            row.val_edit->setFixedWidth(52); // Lock width so slider gets the space!
+            row.val_edit = makeDarkEntry(QString::number(defs[i].val), 46);
+            row.val_edit->setFixedWidth(46);
 
             row.slider = new QSlider(Qt::Horizontal);
             row.slider->setRange(0, 1000);
-            row.slider->setMinimumWidth(55);
+            row.slider->setMinimumWidth(50);
             int init_pos = static_cast<int>(std::round(((defs[i].val - defs[i].min_v) / (defs[i].max_v - defs[i].min_v)) * 1000.0));
             row.slider->setValue(std::clamp(init_pos, 0, 1000));
 
-            auto* min_l = new QLabel("Min:");
-            min_l->setStyleSheet(QString("color:%1; font-size:9px; border:none;").arg(Theme::TEXT_SECONDARY));
-            row.min_edit = makeDarkEntry(QString::number(defs[i].min_v), 38);
-            row.min_edit->setFixedWidth(38); // Compact Min box
+            row.min_edit = makeDarkEntry(QString::number(defs[i].min_v), 34);
+            row.min_edit->setFixedWidth(34);
+            row.min_edit->setToolTip("Slider Minimum");
 
-            auto* max_l = new QLabel("Max:");
-            max_l->setStyleSheet(QString("color:%1; font-size:9px; border:none;").arg(Theme::TEXT_SECONDARY));
-            row.max_edit = makeDarkEntry(QString::number(defs[i].max_v), 38);
-            row.max_edit->setFixedWidth(38); // Compact Max box
+            row.max_edit = makeDarkEntry(QString::number(defs[i].max_v), 34);
+            row.max_edit->setFixedWidth(34);
+            row.max_edit->setToolTip("Slider Maximum");
 
             row.disc_chk = new QCheckBox("Int");
             row.disc_chk->setToolTip("Snap slider to discrete integer steps");
-            row.disc_chk->setStyleSheet(QString("QCheckBox { color: %1; font-size: 9px; font-weight: bold; border:none; }").arg(Theme::TEXT_PRIMARY));
+            row.disc_chk->setStyleSheet(QString("QCheckBox { color: %1; font-size: 9px; font-weight: bold; border: none; }").arg(Theme::TEXT_SECONDARY));
 
             rl->addWidget(lbl);
             rl->addWidget(row.val_edit);
             rl->addWidget(row.slider, 1);
-            rl->addWidget(min_l); rl->addWidget(row.min_edit);
-            rl->addWidget(max_l); rl->addWidget(row.max_edit);
+            rl->addWidget(row.min_edit);
+            rl->addWidget(row.max_edit);
             rl->addWidget(row.disc_chk);
 
             param_l->addWidget(row.row_widget);
@@ -1124,31 +1159,33 @@ public:
         left_v->addWidget(param_card);
 
         // =====================================================================
-        // CARD 3: Nonlinear Amplifier / Distortion y = g(x)
+        // SECTION 3: Nonlinear Amplifier / Distortion y = g(x)
         // =====================================================================
         auto* nl_card = makeCard();
         auto* nl_l = new QVBoxLayout(nl_card);
-        nl_l->setContentsMargins(10, 5, 10, 5);
-        nl_l->setSpacing(3);
+        nl_l->setContentsMargins(10, 8, 10, 8);
+        nl_l->setSpacing(5);
 
-        nonlin_chk = new QCheckBox("3. Enable Nonlinear Amplifier / Distortion  y = g(x)");
+        nonlin_chk = new QCheckBox("NONLINEAR AMPLIFIER / DISTORTION  y = g(x)");
         nonlin_chk->setChecked(true);
-        nonlin_chk->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::ACCENT_PID));
+        nonlin_chk->setStyleSheet(QString(
+            "QCheckBox { color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.4px; border: none; }"
+            "QCheckBox:checked { color: %2; }"
+        ).arg(Theme::TEXT_SECONDARY, Theme::ACCENT_PID));
         nl_l->addWidget(nonlin_chk);
 
-        auto* nl_mode_row = new FlowLayout(nullptr, 0, 8, 3);
-        poly_nl_radio   = new QRadioButton("Polynomial: a₀ + a₁x + a₂x² + a₃x³"); poly_nl_radio->setChecked(true);
-        custom_nl_radio = new QRadioButton("Custom Nonlinear Model g(x)");
-        for (auto* rb : {poly_nl_radio, custom_nl_radio}) {
-            rb->setStyleSheet(QString("QRadioButton { color: %1; font-size: 10px; font-weight: bold; border:none; }").arg(Theme::TEXT_PRIMARY));
-        }
-        nl_mode_row->addWidget(poly_nl_radio); nl_mode_row->addWidget(custom_nl_radio);
+        auto* nl_mode_row = new FlowLayout(nullptr, 0, 8, 2);
+        poly_nl_radio   = new QRadioButton("Polynomial (a₀..a₃)"); poly_nl_radio->setChecked(true);
+        custom_nl_radio = new QRadioButton("Custom g(x)");
+        for (auto* rb : {poly_nl_radio, custom_nl_radio}) rb->setStyleSheet(radio_ss);
+        nl_mode_row->addWidget(poly_nl_radio);
+        nl_mode_row->addWidget(custom_nl_radio);
         nl_l->addLayout(nl_mode_row);
 
         nl_sliders_container = new QWidget();
         auto* nl_sv = new QVBoxLayout(nl_sliders_container);
         nl_sv->setContentsMargins(0, 0, 0, 0);
-        nl_sv->setSpacing(2);
+        nl_sv->setSpacing(3);
 
         std::vector<SliderDef> nl_defs = {
             {"a0", 0.0, -2.0, 2.0},
@@ -1156,9 +1193,8 @@ public:
             {"a2", 0.0, -2.0, 2.0},
             {"a3", 0.0, -2.0, 2.0}
         };
-        const std::vector<QString> nl_desc = {
-            "a₀ (DC):", "a₁ (Lin x):", "a₂ (Quad x²):", "a₃ (Cubic x³):"
-        };
+        const std::vector<QString> nl_short = {"a₀:", "a₁:", "a₂:", "a₃:"};
+        const std::vector<QString> nl_tips  = {"DC Offset (a₀)", "Linear Gain (a₁·x)", "Quadratic (a₂·x²)", "Cubic (a₃·x³)"};
 
         for (size_t i = 0; i < nl_defs.size(); ++i) {
             ParamSliderRow row;
@@ -1166,30 +1202,33 @@ public:
             row.row_widget = new QWidget();
             auto* rl = new QHBoxLayout(row.row_widget);
             rl->setContentsMargins(0, 1, 0, 1);
-            rl->setSpacing(5);
+            rl->setSpacing(4);
 
-            auto* lbl = new QLabel(nl_desc[i]);
-            lbl->setFixedWidth(72);
-            lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
+            auto* lbl = new QLabel(nl_short[i]);
+            lbl->setFixedWidth(24);
+            lbl->setToolTip(nl_tips[i]);
+            lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::ACCENT_PID));
 
-            row.val_edit = makeDarkEntry(QString::number(nl_defs[i].val), 48);
-            row.val_edit->setFixedWidth(48);
+            row.val_edit = makeDarkEntry(QString::number(nl_defs[i].val), 44);
+            row.val_edit->setFixedWidth(44);
 
             row.slider = new QSlider(Qt::Horizontal);
             row.slider->setRange(0, 1000);
-            row.slider->setMinimumWidth(55);
+            row.slider->setMinimumWidth(50);
             int init_pos = static_cast<int>(std::round(((nl_defs[i].val - nl_defs[i].min_v) / (nl_defs[i].max_v - nl_defs[i].min_v)) * 1000.0));
             row.slider->setValue(std::clamp(init_pos, 0, 1000));
 
-            row.min_edit = makeDarkEntry(QString::number(nl_defs[i].min_v), 36);
-            row.min_edit->setFixedWidth(36);
+            row.min_edit = makeDarkEntry(QString::number(nl_defs[i].min_v), 34);
+            row.min_edit->setFixedWidth(34);
+            row.min_edit->setToolTip("Slider Minimum");
 
-            row.max_edit = makeDarkEntry(QString::number(nl_defs[i].max_v), 36);
-            row.max_edit->setFixedWidth(36);
+            row.max_edit = makeDarkEntry(QString::number(nl_defs[i].max_v), 34);
+            row.max_edit->setFixedWidth(34);
+            row.max_edit->setToolTip("Slider Maximum");
 
             row.disc_chk = new QCheckBox("Int");
             row.disc_chk->setToolTip("Snap slider to discrete integer steps");
-            row.disc_chk->setStyleSheet(QString("QCheckBox { color: %1; font-size: 9px; font-weight: bold; border:none; }").arg(Theme::TEXT_PRIMARY));
+            row.disc_chk->setStyleSheet(QString("QCheckBox { color: %1; font-size: 9px; font-weight: bold; border: none; }").arg(Theme::TEXT_SECONDARY));
 
             rl->addWidget(lbl);
             rl->addWidget(row.val_edit);
@@ -1208,6 +1247,10 @@ public:
         c_nl_v->setContentsMargins(0, 2, 0, 0);
         c_nl_v->setSpacing(4);
         auto* c_nl_row = new QHBoxLayout();
+        c_nl_row->setContentsMargins(0, 0, 0, 0);
+        c_nl_row->setSpacing(6);
+        auto* mlbl = new QLabel("Model:");
+        mlbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         nonlin_preset_combo = new QComboBox();
         nonlin_preset_combo->addItems({
             "Polynomial:  a0 + a1*x + a2*x^2 + a3*x^3",
@@ -1219,9 +1262,10 @@ public:
             "Deadband / Crossover Distortion:  (abs(x) > 0.25) * (x - 0.25*sign(x))",
             "3-Bit Quantizer (Staircase):  round(x * 4) / 4"
         });
-        nonlin_preset_combo->setStyleSheet(preset_combo->styleSheet());
-        nonlin_preset_combo->setMinimumWidth(120); nonlin_preset_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        c_nl_row->addWidget(new QLabel("Model:"));
+        nonlin_preset_combo->setStyleSheet(combo_ss);
+        nonlin_preset_combo->setMinimumWidth(110);
+        nonlin_preset_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        c_nl_row->addWidget(mlbl);
         c_nl_row->addWidget(nonlin_preset_combo, 1);
         c_nl_v->addLayout(c_nl_row);
 
@@ -1234,123 +1278,137 @@ public:
         left_v->addWidget(nl_card);
 
         // =====================================================================
-        // CARD 4: Oscilloscope & Spectrum Analyzer Front-Panel Controls
+        // SECTION 4: Oscilloscope & Spectrum Analyzer Front-Panel Controls
         // =====================================================================
         auto* inst_card = makeCard();
         auto* inst_l = new QVBoxLayout(inst_card);
-        inst_l->setContentsMargins(10, 6, 10, 6);
-        inst_l->setSpacing(5);
+        inst_l->setContentsMargins(10, 8, 10, 8);
+        inst_l->setSpacing(6);
 
-        // --- OSCILLOSCOPE SUB-HEADER ---
-        auto* scope_hdr = new FlowLayout(nullptr, 0, 8, 4);
-        auto* scope_title = new QLabel("4A. Oscilloscope Controls  (10 Horiz × 8 Vert Divs)");
-        scope_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_ZERO));
-        auto* auto_scale_btn = makeActionBtn("Auto-Scale Scope", Theme::ACCENT_ZERO, Theme::BG_INPUT);
-        scope_hdr->addWidget(scope_title); scope_hdr->addWidget(auto_scale_btn);
+        // --- 4A. OSCILLOSCOPE ---
+        auto* scope_hdr = new QHBoxLayout();
+        scope_hdr->setContentsMargins(0, 0, 0, 0);
+        auto* auto_scale_btn = makeActionBtn("Auto-Scale", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto_scale_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        scope_hdr->addWidget(makeSectionHeader("Oscilloscope (10×8 Divs)"), 1);
+        scope_hdr->addWidget(auto_scale_btn);
         inst_l->addLayout(scope_hdr);
 
-        auto* scope_grid = new QGridLayout();
-        scope_grid->setVerticalSpacing(3);
-        scope_grid->setHorizontalSpacing(6);
+        // 300px-safe stacked-label grids for Scope controls
+        auto* scope_top = new QGridLayout();
+        scope_top->setContentsMargins(0, 0, 0, 0);
+        scope_top->setHorizontalSpacing(6);
+        scope_top->setVerticalSpacing(4);
 
-        time_div_edit = makeDarkEntry("0.2", 52);
-        time_pos_edit = makeDarkEntry("0.0", 52);
-        ch1_div_edit  = makeDarkEntry("0.5", 52);
-        ch1_off_edit  = makeDarkEntry("0.0", 52);
-        ch2_div_edit  = makeDarkEntry("0.5", 52);
-        ch2_off_edit  = makeDarkEntry("0.0", 52);
+        time_div_edit = makeDarkEntry("0.2",  48);
+        time_pos_edit = makeDarkEntry("0.0",  48);
+        n_pts_edit    = makeDarkEntry("1024", 48);
 
-        auto addScopeCell = [&](int r, int c, const QString& lbl, QWidget* w, const QString& col = Theme::TEXT_SECONDARY) {
+        auto addStackedCell = [](QGridLayout* g, int row_pair, int col, const QString& lbl, QWidget* w, const QString& col_hex) {
             auto* l = new QLabel(lbl);
-            l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(col));
-            scope_grid->addWidget(l, r, c * 2);
-            scope_grid->addWidget(w, r, c * 2 + 1);
+            l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border: none;").arg(col_hex));
+            g->addWidget(l, row_pair * 2,     col);
+            g->addWidget(w, row_pair * 2 + 1, col);
         };
-        addScopeCell(0, 0, "Time / Div:",     time_div_edit, Theme::TEXT_PRIMARY);
-        addScopeCell(0, 1, "Horiz Center:",   time_pos_edit, Theme::TEXT_PRIMARY);
-        addScopeCell(1, 0, "CH1(x) Mag/Div:", ch1_div_edit,  Theme::ACCENT_ZERO);
-        addScopeCell(1, 1, "CH1(x) Offset:",  ch1_off_edit,  Theme::ACCENT_ZERO);
-        addScopeCell(2, 0, "CH2(y) Mag/Div:", ch2_div_edit,  Theme::ACCENT_PID);
-        addScopeCell(2, 1, "CH2(y) Offset:",  ch2_off_edit,  Theme::ACCENT_PID);
-        n_pts_edit = makeDarkEntry("1024", 52);
-        addScopeCell(3, 0, "Samples N:", n_pts_edit, Theme::TEXT_PRIMARY);
-        inst_l->addLayout(scope_grid);
+        addStackedCell(scope_top, 0, 0, "Time / Div",   time_div_edit, Theme::TEXT_MUTED);
+        addStackedCell(scope_top, 0, 1, "Horiz Center", time_pos_edit, Theme::TEXT_MUTED);
+        addStackedCell(scope_top, 0, 2, "Samples N",    n_pts_edit,    Theme::TEXT_MUTED);
+        for (int c = 0; c < 3; ++c) scope_top->setColumnStretch(c, 1);
+        inst_l->addLayout(scope_top);
 
-        // Divider line
+        auto* scope_ch = new QGridLayout();
+        scope_ch->setContentsMargins(0, 0, 0, 0);
+        scope_ch->setHorizontalSpacing(6);
+        scope_ch->setVerticalSpacing(4);
+        ch1_div_edit = makeDarkEntry("0.5", 44);
+        ch1_off_edit = makeDarkEntry("0.0", 44);
+        ch2_div_edit = makeDarkEntry("0.5", 44);
+        ch2_off_edit = makeDarkEntry("0.0", 44);
+        addStackedCell(scope_ch, 0, 0, "CH1(x) /Div", ch1_div_edit, Theme::ACCENT_ZERO);
+        addStackedCell(scope_ch, 0, 1, "CH1 Offset",  ch1_off_edit, Theme::ACCENT_ZERO);
+        addStackedCell(scope_ch, 1, 0, "CH2(y) /Div", ch2_div_edit, Theme::ACCENT_PID);
+        addStackedCell(scope_ch, 1, 1, "CH2 Offset",  ch2_off_edit, Theme::ACCENT_PID);
+        scope_ch->setColumnStretch(0, 1);
+        scope_ch->setColumnStretch(1, 1);
+        inst_l->addLayout(scope_ch);
+
         auto* sep = new QFrame();
         sep->setFrameShape(QFrame::HLine);
-        sep->setStyleSheet(QString("color: %1;").arg(Theme::BORDER_PANEL));
+        sep->setStyleSheet(QString("background-color: %1; max-height: 1px; border: none;").arg(Theme::BORDER_PANEL));
         inst_l->addWidget(sep);
 
-        // --- SPECTRUM ANALYZER SUB-HEADER ---
-        auto* sa_hdr = new FlowLayout(nullptr, 0, 8, 4);
-        auto* sa_title = new QLabel("4B. Spectrum Analyzer  (Center / Span / Max & Auto RBW Δf)");
-        sa_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::ACCENT_LOCUS));
+        // --- 4B. SPECTRUM ANALYZER ---
+        auto* sa_hdr = new FlowLayout(nullptr, 0, 6, 4);
         window_combo = new QComboBox();
         window_combo->addItems({"Hann Window", "Hamming Window", "Rectangular (Exact)"});
-        window_combo->setStyleSheet(preset_combo->styleSheet());
-        sa_hdr->addWidget(sa_title); sa_hdr->addWidget(window_combo);
+        window_combo->setStyleSheet(combo_ss);
+        sa_hdr->addWidget(makeSectionHeader("Spectrum Analyzer"));
+        sa_hdr->addWidget(window_combo);
         inst_l->addLayout(sa_hdr);
 
         auto* sa_grid = new QGridLayout();
-        sa_grid->setVerticalSpacing(3);
-        sa_grid->setHorizontalSpacing(5);
+        sa_grid->setContentsMargins(0, 0, 0, 0);
+        sa_grid->setHorizontalSpacing(6);
+        sa_grid->setVerticalSpacing(4);
 
-        sa_center_edit = makeDarkEntry("7.5",  52);
-        sa_span_edit   = makeDarkEntry("15.0", 52);
-        sa_max_edit    = makeDarkEntry("15.0", 52);
-        auto_rbw_chk   = new QCheckBox("Auto Δf (RBW):");
+        sa_center_edit = makeDarkEntry("7.5",  48);
+        sa_span_edit   = makeDarkEntry("15.0", 48);
+        sa_max_edit    = makeDarkEntry("15.0", 48);
+        auto_rbw_chk   = new QCheckBox("Auto Δf (RBW)");
         auto_rbw_chk->setChecked(true);
-        auto_rbw_chk->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
-        rbw_edit = makeDarkEntry("0.25", 52);
+        auto_rbw_chk->setStyleSheet(QString("QCheckBox { color: %1; font-size: 9px; font-weight: bold; border: none; }").arg(Theme::ACCENT_PID));
+        rbw_edit = makeDarkEntry("0.25", 48);
         rbw_edit->setEnabled(false);
 
-        auto addSaCol = [&](int c, QWidget* top_w, QWidget* bot_w) {
-            sa_grid->addWidget(top_w, 0, c);
-            sa_grid->addWidget(bot_w, 1, c);
-        };
-        auto makeTinyLbl = [](const QString& txt) {
-            auto* l = new QLabel(txt);
-            l->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
-            return l;
-        };
-        addSaCol(0, makeTinyLbl("Center Freq (Hz)"), sa_center_edit);
-        addSaCol(1, makeTinyLbl("Span (Hz)"),        sa_span_edit);
-        addSaCol(2, makeTinyLbl("Max / Stop (Hz)"),  sa_max_edit);
-        addSaCol(3, auto_rbw_chk,                    rbw_edit);
+        addStackedCell(sa_grid, 0, 0, "Center (Hz)", sa_center_edit, Theme::TEXT_MUTED);
+        addStackedCell(sa_grid, 0, 1, "Span (Hz)",   sa_span_edit,   Theme::TEXT_MUTED);
+        addStackedCell(sa_grid, 1, 0, "Max / Stop",  sa_max_edit,    Theme::TEXT_MUTED);
+        sa_grid->addWidget(auto_rbw_chk, 2, 1);
+        sa_grid->addWidget(rbw_edit,     3, 1);
+        sa_grid->setColumnStretch(0, 1);
+        sa_grid->setColumnStretch(1, 1);
         inst_l->addLayout(sa_grid);
 
-        // --- 4C. ADC SAMPLING & DAC RECONSTRUCTION SUB-PANEL ---
+        // --- 4C. ADC SAMPLING & DAC RECONSTRUCTION ---
         auto* sep2 = new QFrame();
         sep2->setFrameShape(QFrame::HLine);
-        sep2->setStyleSheet(QString("color: %1;").arg(Theme::BORDER_PANEL));
+        sep2->setStyleSheet(QString("background-color: %1; max-height: 1px; border: none;").arg(Theme::BORDER_PANEL));
         inst_l->addWidget(sep2);
 
-        auto* samp_hdr = new FlowLayout(nullptr, 0, 8, 4);
-        samp_sim_chk = new QCheckBox("4C. Sample & Reconstruct Continuous Signal  (ADC f_s & Aliasing Explorer)");
+        samp_sim_chk = new QCheckBox("ADC SAMPLING & RECONSTRUCTION");
         samp_sim_chk->setChecked(false);
-        samp_sim_chk->setStyleSheet(QString("QCheckBox { color: %1; font-weight: bold; font-size: 11px; border:none; }").arg(Theme::ACCENT_OPEN));
+        samp_sim_chk->setStyleSheet(QString(
+            "QCheckBox { color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.4px; border: none; }"
+            "QCheckBox:checked { color: %2; }"
+        ).arg(Theme::TEXT_SECONDARY, Theme::ACCENT_OPEN));
+        inst_l->addWidget(samp_sim_chk);
+
         recon_mode_combo = new QComboBox();
         recon_mode_combo->addItems({
             "Ideal Sinc (Whittaker-Shannon)",
             "Zero-Order Hold (ZOH Staircase)",
             "First-Order Hold (Linear Interp)"
         });
-        recon_mode_combo->setStyleSheet(preset_combo->styleSheet());
-        recon_mode_combo->setMinimumWidth(120); recon_mode_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        samp_hdr->addWidget(samp_sim_chk); samp_hdr->addWidget(recon_mode_combo);
-        inst_l->addLayout(samp_hdr);
+        recon_mode_combo->setStyleSheet(combo_ss);
+        recon_mode_combo->setMinimumWidth(110);
+        recon_mode_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        inst_l->addWidget(recon_mode_combo);
 
         auto* fs_row = new QHBoxLayout();
-        auto* fs_lbl = new QLabel("f_s (Hz):");
-        fs_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_OPEN));
-        fs_edit = makeDarkEntry("8.0", 50);
+        fs_row->setContentsMargins(0, 0, 0, 0);
+        fs_row->setSpacing(4);
+        auto* fs_lbl = new QLabel("f_s:");
+        fs_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::ACCENT_OPEN));
+        fs_edit = makeDarkEntry("8.0", 44);
+        fs_edit->setFixedWidth(44);
         fs_slider = new QSlider(Qt::Horizontal);
         fs_slider->setRange(1, 1000);
-        fs_slider->setValue(267); // 8 Hz out of 30 Hz default max
-        auto* fs_max_lbl = new QLabel("Max f_s:");
-        fs_max_lbl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
-        fs_max_edit = makeDarkEntry("30.0", 42);
+        fs_slider->setValue(267);
+        fs_slider->setMinimumWidth(50);
+        auto* fs_max_lbl = new QLabel("Max:");
+        fs_max_lbl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        fs_max_edit = makeDarkEntry("30.0", 38);
+        fs_max_edit->setFixedWidth(38);
 
         fs_row->addWidget(fs_lbl);
         fs_row->addWidget(fs_edit);
@@ -1358,66 +1416,96 @@ public:
         fs_row->addWidget(fs_max_lbl);
         fs_row->addWidget(fs_max_edit);
         inst_l->addLayout(fs_row);
+        left_v->addWidget(inst_card);
 
-        // Telemetry Banner & Readout Cards
+        // =====================================================================
+        // SECTION 5: Telemetry Section
+        // =====================================================================
+        auto* tel_card = makeCard();
+        auto* tel_l = new QVBoxLayout(tel_card);
+        tel_l->setContentsMargins(10, 8, 10, 8);
+        tel_l->setSpacing(6);
+        tel_l->addWidget(makeSectionHeader("Telemetry"));
+
         status_banner = new QFrame();
-        status_banner->setFixedHeight(28);
-        auto* sb_l = new QHBoxLayout(status_banner);
-        sb_l->setContentsMargins(8, 2, 8, 2);
-        banner_left  = new QLabel("✔ DSO & SPECTRUM ANALYZER READY");
+        status_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+        auto* sb_l = new FlowLayout(status_banner, 8, 10, 2);
+        banner_left  = new QLabel("DSO & SPECTRUM READY");
         banner_right = new QLabel("THD = 0.00%");
-        sb_l->addWidget(banner_left); sb_l->addStretch(); sb_l->addWidget(banner_right);
-        inst_l->addWidget(status_banner);
+        sb_l->addWidget(banner_left);
+        sb_l->addWidget(banner_right);
+        tel_l->addWidget(status_banner);
 
         auto* mgrid = new QGridLayout();
+        mgrid->setContentsMargins(0, 2, 0, 0);
+        mgrid->setHorizontalSpacing(8);
+        mgrid->setVerticalSpacing(6);
         auto makeTel = [&](int r, int c, const QString& title, QLabel*& out) {
-            auto* b = makeCard();
-            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
-            auto* vl = new QVBoxLayout(b); vl->setContentsMargins(6, 3, 6, 3);
-            auto* tl = new QLabel(title); tl->setStyleSheet("color: #94a3b8; font-size: 9px; font-weight: bold; border:none;");
-            out = new QLabel("—"); out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
-            tl->setWordWrap(true); out->setWordWrap(true);
-            vl->addWidget(tl); vl->addWidget(out);
+            auto* b = new QFrame();
+            b->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; }")
+                             .arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
+            auto* vl = new QVBoxLayout(b);
+            vl->setContentsMargins(6, 5, 6, 5);
+            vl->setSpacing(2);
+            auto* tl = new QLabel(title);
+            tl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+            tl->setWordWrap(true);
+            out = new QLabel("—");
+            out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_PRIMARY));
+            out->setWordWrap(true);
+            vl->addWidget(tl);
+            vl->addWidget(out);
             mgrid->addWidget(b, r, c);
         };
-        makeTel(0, 0, "ENERGY E & AVERAGE POWER P", m_card1);
-        makeTel(0, 1, "DC COMPONENT & RMS", m_card2);
-        makeTel(1, 0, "FUNDAMENTAL, RBW Δf & THD%", m_card3);
-        makeTel(1, 1, "SCOPE & SPECTRUM CURSORS", m_card4);
-        inst_l->addLayout(mgrid);
-        left_v->addWidget(inst_card);
-        left_v->addStretch();
+        makeTel(0, 0, "ENERGY E & POWER P",   m_card1);
+        makeTel(0, 1, "DC & RMS",             m_card2);
+        makeTel(1, 0, "FUNDAMENTAL & THD%",   m_card3);
+        makeTel(1, 1, "SCOPE & SA CURSORS",   m_card4);
+        mgrid->setColumnStretch(0, 1);
+        mgrid->setColumnStretch(1, 1);
+        tel_l->addLayout(mgrid);
+        left_v->addWidget(tel_card);
+        left_v->addStretch(1);
 
         // =====================================================================
-        // Right Dual-Stacked Canvas Panel
+        // Right Dual-Stacked Canvas Panel (Flush PlotHeaderBar + Full-Bleed Canvas)
         // =====================================================================
-        auto* right_card = makeCard();
-        auto* right_l = new QVBoxLayout(right_card);
+        auto* right_w = new QWidget();
+        auto* right_l = new QVBoxLayout(right_w);
+        right_l->setContentsMargins(0, 0, 0, 0);
+        right_l->setSpacing(0);
 
-        auto* pt = new QLabel("Oscilloscope & Spectrum Analyzer  (Click Top: Time • Click Bottom: Freq)");
-        pt->setWordWrap(true);
-        pt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 12px; border:none;").arg(Theme::TEXT_PRIMARY));
-        right_l->addWidget(pt);
+        auto* plot_hdr = new PlotHeaderBar("OSCILLOSCOPE & SPECTRUM ANALYZER");
+        plot_hdr->title_lbl->setToolTip("Click Top Pane: Time Cursor  |  Click Bottom Pane: Frequency Cursor");
+        auto* toggle_panel_btn = plot_hdr->toggle_btn;
+        auto* fit_b            = plot_hdr->fit_btn;
+        fit_b->setToolTip("Auto-scale Oscilloscope Time/Div and CH1/CH2 vertical ranges");
 
-        auto* chk_in_ov = new QCheckBox("CH1 Input Overlay"); chk_in_ov->setChecked(true); chk_in_ov->setStyleSheet("color: #38bdf8; font-weight: bold;");
-        auto* chk_eo    = new QCheckBox("Even/Odd Parts");    chk_eo->setStyleSheet("color: #f59e0b; font-weight: bold;");
-        auto* chk_inset = new QCheckBox("y=g(x) Inset");      chk_inset->setChecked(true); chk_inset->setStyleSheet("color: #34d399; font-weight: bold;");
-        auto* chk_db    = new QCheckBox("Spectrum in dB");    chk_db->setStyleSheet("color: #a855f7; font-weight: bold;");
-        auto* chk_ph    = new QCheckBox("Phase ∠Y(f)");       chk_ph->setStyleSheet("color: #ec4899; font-weight: bold;");
+        auto* chk_in_ov = new QCheckBox("CH1 Input");    chk_in_ov->setChecked(true); chk_in_ov->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_ZERO));
+        auto* chk_eo    = new QCheckBox("Even/Odd");                                  chk_eo->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_OPEN));
+        auto* chk_inset = new QCheckBox("y=g(x) Inset"); chk_inset->setChecked(true); chk_inset->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_PID));
+        auto* chk_db    = new QCheckBox("dB Scale");                                  chk_db->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_LOCUS));
+        auto* chk_ph    = new QCheckBox("Phase ∠Y");                                  chk_ph->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_IMAG));
 
-        auto* chk_flow = new FlowLayout(nullptr, 0, 10, 4);
-        chk_flow->addWidget(chk_in_ov);
-        chk_flow->addWidget(chk_eo);
-        chk_flow->addWidget(chk_inset);
-        chk_flow->addWidget(chk_db);
-        chk_flow->addWidget(chk_ph);
-        right_l->addLayout(chk_flow);
+        for (QCheckBox* w : {chk_in_ov, chk_eo, chk_inset, chk_db, chk_ph}) {
+            plot_hdr->addControl(w);
+        }
+        right_l->addWidget(plot_hdr);
 
         canvas = new DualSignalCanvas();
         attachSvgExportMenu(canvas, "signal_oscilloscope_spectrum.svg");
         right_l->addWidget(canvas, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 375), right_card);
+        auto* left_scroll = wrapInLeftScroll(left_w, 300);
+        configureMainSplitter(splitter, left_scroll, right_w);
+        auto toggleInspector = [left_scroll, toggle_panel_btn]() {
+            bool show = !left_scroll->isVisible();
+            left_scroll->setVisible(show);
+            toggle_panel_btn->setText(show ? "«" : "»");
+        };
+        connect(toggle_panel_btn, &QPushButton::clicked, this, toggleInspector);
+        auto* sc_panel = new QShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier, Qt::Key_B)), this);
+        connect(sc_panel, &QShortcut::activated, this, toggleInspector);
 
         // =====================================================================
         // Wire Up Sliders, Scope Controls & Bidirectional Center/Span/Max SA
@@ -1530,6 +1618,7 @@ public:
                 sa_center_edit->setText("7.5");
                 sa_span_edit->setText("15.0");
                 sa_max_edit->setText("15.0");
+                n_pts_edit->setText("1024");
                 QString cur = x_expr_edit->text();
                 cur.replace(QRegularExpression("\\bn\\b"), "t");
                 x_expr_edit->setText(cur);
@@ -1539,16 +1628,15 @@ public:
                 sa_center_edit->setText("0.0");
                 sa_span_edit->setText("2.0");
                 sa_max_edit->setText("1.0");
+                n_pts_edit->setText("32");
                 QString cur = x_expr_edit->text();
                 cur.replace(QRegularExpression("\\bt\\b"), "n");
                 x_expr_edit->setText(cur);
             }
             updating_ui = false;
             evaluateTimeDomain(false);
-            n_pts_edit->setText(is_cont ? "1024" : "32");
         });
 
-        // Oscilloscope controls
         connect(time_div_edit, &QLineEdit::editingFinished, this, [this]() {
             if (disc_radio->isChecked() && !updating_ui) {
                 double tdiv = std::max(0.5, parseNumericInput(time_div_edit->text().toStdString(), 3.2));
@@ -1562,7 +1650,7 @@ public:
             connect(ed, &QLineEdit::editingFinished, this, [this]() { evaluateTimeDomain(false); });
         }
 
-        connect(auto_scale_btn, &QPushButton::clicked, this, [this]() {
+        auto runAutoScale = [this]() {
             if (!cached_x_prog.valid) return;
             bool is_disc = disc_radio->isChecked();
             bool nl_on   = nonlin_chk->isChecked() && cached_y_prog.valid;
@@ -1576,7 +1664,6 @@ public:
             double new_t_div  = is_disc ? 3.2 : 0.2;
             bool   found_time = false;
 
-            // 1. Multi-scale probe to detect periodic cycles OR finite pulse support
             std::vector<double> probe_spans = is_disc
                 ? std::vector<double>{64.0, 256.0, 1024.0}
                 : std::vector<double>{2.0, 20.0, 0.2, 200.0};
@@ -1597,7 +1684,7 @@ public:
                     y_max = std::max(y_max, yv);
                     y_sum += yv;
                 }
-                if (y_max - y_min < 1e-7) continue; // Flatline on this span
+                if (y_max - y_min < 1e-7) continue;
 
                 double y_mean = y_sum / double(M_p);
                 std::vector<double> zc_times;
@@ -1610,14 +1697,11 @@ public:
                     }
                 }
 
-                // A. Periodic waveform: >= 4 zero crossings (>= 2 full cycles)
-                // Also verify crossings aren't clustered in a tiny fraction of the window (like a sinc packet)
                 if (zc_times.size() >= 4) {
                     double active_zc_span = zc_times.back() - zc_times.front();
                     if (active_zc_span > 0.35 * span && zc_times.size() <= 400) {
                         double avg_half_period = active_zc_span / double(zc_times.size() - 1);
                         double period = 2.0 * avg_half_period;
-                        // Show ~3 full cycles across the 10 horizontal divisions (minimum 2+ cycles guaranteed)
                         new_t_div  = std::max(is_disc ? 1.0 : 1e-5, (3.0 * period) / 10.0);
                         new_center = 0.0;
                         found_time = true;
@@ -1626,7 +1710,6 @@ public:
                 }
             }
 
-            // B. Pulse / Transient fallback: find bounding box of non-baseline activity
             if (!found_time) {
                 for (double span : (is_disc ? std::vector<double>{64.0, 256.0, 1024.0} : std::vector<double>{4.0, 20.0, 100.0, 0.4})) {
                     int M_p = is_disc ? std::clamp(static_cast<int>(span) + 1, 32, 1025) : 2000;
@@ -1646,7 +1729,6 @@ public:
                     double pk_to_pk = y_max - y_min;
                     if (pk_to_pk < 1e-7) continue;
 
-                    // Baseline is typically 0.0 (or edge value if pulse is localized)
                     double baseline = (std::abs(ys.front()) < 0.1 * pk_to_pk) ? ys.front() : 0.0;
                     double thresh = 0.05 * std::max(pk_to_pk, std::max(std::abs(y_max - baseline), std::abs(y_min - baseline)));
 
@@ -1658,20 +1740,17 @@ public:
                         }
                     }
 
-                    // If the pulse starts and ends inside this probe window (or is a step u(t) starting at 0)
                     if (i_first >= 0 && i_last >= i_first) {
                         bool clipped_left  = (i_first <= 2);
                         bool clipped_right = (i_last  >= M_p - 3);
                         if (!clipped_left && !clipped_right) {
                             double width = std::max(is_disc ? 4.0 : (3.0 * dt_p), ts[i_last] - ts[i_first]);
                             new_center = 0.5 * (ts[i_first] + ts[i_last]);
-                            new_t_div  = std::max(is_disc ? 1.0 : 1e-5, (1.6 * width) / 10.0); // Entire pulse + 60% padding
+                            new_t_div  = std::max(is_disc ? 1.0 : 1e-5, (1.6 * width) / 10.0);
                             found_time = true;
                             break;
                         } else if (!clipped_left && clipped_right) {
-                            // Causal step / decaying exponential u(t): frame from slightly before t_first
                             double t_start = ts[i_first];
-                            // Find where transient settles or changes by 90%
                             double y_end = ys.back();
                             int i_settle = i_first;
                             for (int i = i_first; i < M_p; ++i) {
@@ -1689,7 +1768,6 @@ public:
                 }
             }
 
-            // Round Time/Div to a clean 1-2-5 oscilloscope step or clean 3-sig-fig value
             if (!is_disc) {
                 double p10 = std::pow(10.0, std::floor(std::log10(std::max(1e-9, new_t_div))));
                 double norm = new_t_div / p10;
@@ -1700,7 +1778,6 @@ public:
                 new_center = std::round(new_center);
             }
 
-            // 2. Update Horizontal UI fields and re-evaluate time domain over the new window
             updating_ui = true;
             time_div_edit->setText(QString::number(new_t_div, 'g', 4));
             time_pos_edit->setText(QString::number(std::abs(new_center) < 1e-9 ? 0.0 : new_center, 'g', 4));
@@ -1711,7 +1788,6 @@ public:
 
             evaluateTimeDomain(false);
 
-            // 3. Fit Vertical CH1(x) & CH2(y) Mag/Div to the newly framed waveform
             const auto& d = canvas->data;
             double max_x = 0.1, max_y = 0.1;
             for (const auto& c : d.x_in)  max_x = std::max(max_x, std::abs(c.real()));
@@ -1725,15 +1801,16 @@ public:
             updating_ui = false;
 
             evaluateTimeDomain(false);
-        });
+        };
+        connect(auto_scale_btn, &QPushButton::clicked, this, runAutoScale);
+        connect(fit_b,          &QPushButton::clicked, this, runAutoScale);
 
-        // Spectrum Analyzer Bidirectional Coupling: Center + Span <-> Max
         auto onCenterOrSpanEdited = [this]() {
             if (updating_ui) return;
             double fc = parseNumericInput(sa_center_edit->text().toStdString(), 7.5);
             double sp = std::max(0.01, parseNumericInput(sa_span_edit->text().toStdString(), 15.0));
             if (!disc_radio->isChecked() && fc - 0.5 * sp < 0.0) {
-                fc = 0.5 * sp; // Keep start frequency >= 0 Hz in continuous mode
+                fc = 0.5 * sp;
             }
             double fmax = fc + 0.5 * sp;
             updating_ui = true;
@@ -1839,6 +1916,8 @@ public:
         bool is_poly = poly_nl_radio->isChecked();
         nl_sliders_container->setVisible(nl_on && is_poly);
         custom_nl_container->setVisible(nl_on && !is_poly);
+        if (ch2_div_edit) ch2_div_edit->setEnabled(nl_on);
+        if (ch2_off_edit) ch2_off_edit->setEnabled(nl_on);
     }
 
     // Stage 1: Instant Oscilloscope Time-Domain Evaluation (< 0.2 ms)
@@ -1864,7 +1943,6 @@ public:
         double t_max = res.time_center + 5.0 * res.time_per_div;
 
         if (res.is_discrete) {
-            // In discrete mode, Samples N directly sets the number of sequence samples n!
             double n_center = std::round(res.time_center);
             t_min = n_center - std::floor((N - 1) * 0.5);
             t_max = t_min + (N - 1);
@@ -1935,10 +2013,8 @@ public:
 
         if (res.sampling_sim_enabled) {
             double Ts = 1.0 / res.fs_hz;
-            // Include extra guard samples outside [t_min, t_max] so Sinc edge lobes are accurate
             int k_start = static_cast<int>(std::floor(t_min / Ts)) - 16;
             int k_end   = static_cast<int>(std::ceil(t_max  / Ts)) + 16;
-            // Cap total sample count for ultra-fast interactive slider response
             if (k_end - k_start > 600) {
                 int mid_k = static_cast<int>(std::round(res.time_center / Ts));
                 k_start = mid_k - 300;
@@ -1958,19 +2034,16 @@ public:
                 double tv = res.t_grid[i];
                 double y_hat = 0.0;
                 if (res.recon_mode == 0) {
-                    // Whittaker-Shannon Ideal Bandlimited Sinc Interpolation
                     for (int k = 0; k < M_s; ++k) {
                         double u = (tv - res.t_samples[k]) / Ts;
                         double sinc_u = (std::abs(u) < 1e-8) ? 1.0 : (std::sin(PI * u) / (PI * u));
                         y_hat += res.y_samples[k] * sinc_u;
                     }
                 } else if (res.recon_mode == 1) {
-                    // Zero-Order Hold (ZOH Staircase DAC)
                     double k_fl = std::floor(tv / Ts + 1e-9);
                     int idx = std::clamp(static_cast<int>(std::round(k_fl)) - k_start, 0, M_s - 1);
                     y_hat = res.y_samples[idx];
                 } else {
-                    // First-Order Hold (Linear Interpolation)
                     double u_pos = tv / Ts;
                     int k0 = static_cast<int>(std::floor(u_pos));
                     double frac = u_pos - k0;
@@ -2037,13 +2110,10 @@ public:
         res.sa_span_hz   = sp;
         res.sa_max_hz    = f_hi;
 
-        // Window Equivalent Noise Bandwidth (ENBW) factor
-        int win_mode = window_combo->currentIndex(); // 0=Hann, 1=Hamming, 2=Rect
+        int win_mode = window_combo->currentIndex();
         double enbw_factor = (win_mode == 0) ? 1.50 : ((win_mode == 1) ? 1.36 : 1.00);
-
         double scope_T = std::max(1e-4, 10.0 * res.time_per_div);
 
-        // Estimate fundamental frequency from zero-crossings of y_out on scope to auto-size RBW
         double est_f0 = 0.0;
         if (!res.is_discrete && res.y_out.size() > 4) {
             int zc = 0;
@@ -2060,13 +2130,11 @@ public:
 
         if (auto_rbw_chk->isChecked()) {
             if (!res.is_discrete) {
-                // Ensure at least 8 cycles of the fundamental AND at least 120 RBW bins across the Span
                 double T_for_span = (120.0 * enbw_factor) / std::max(0.5, sp);
                 double T_for_f0   = (est_f0 > 0.05) ? (8.0 / est_f0) : 2.0;
                 T_acq = std::clamp(std::max({scope_T, T_for_span, T_for_f0}), 0.1, 40.0);
                 res.rbw_hz = enbw_factor / T_acq;
             } else {
-                // In discrete mode, N-point window directly determines DTFT/DFT resolution!
                 T_acq = static_cast<double>(user_N);
                 res.rbw_hz = (2.0 * enbw_factor) / std::max(1.0, T_acq);
             }
@@ -2085,9 +2153,7 @@ public:
         }
         res.acq_duration = T_acq;
 
-        // Use the user's Samples N directly!
         int N_sa = user_N;
-
         double t_sa_min = res.time_center - 0.5 * T_acq;
         double t_sa_max = res.time_center + 0.5 * T_acq;
         if (res.is_discrete) {
@@ -2103,7 +2169,6 @@ public:
         std::vector<double> x_sa(N_sa, 0.0), y_sa(N_sa, 0.0), y_rec_sa(N_sa, 0.0), win(N_sa, 1.0);
         double win_sum = 0.0;
 
-        // If sampling simulator is enabled, prepare sample train over SA window
         double Ts_sim = 1.0 / std::max(0.1, res.fs_hz);
         int ks_min = 0, ks_max = -1;
         std::vector<double> sa_ts_vec, sa_ys_vec;
@@ -2159,7 +2224,6 @@ public:
             win_sum += w_i;
         }
 
-        // Normalize so a unit-amplitude cosine has spectral peak height ~ 1.0 (or 0.5 two-sided)
         double norm_scale = (win_sum > 1e-9) ? (2.0 / win_sum) : (1.0 / N_sa);
 
         int M_freq = 400;
@@ -2181,8 +2245,8 @@ public:
 
             for (int i = 0; i < N_sa; ++i) {
                 double w_i = win[i];
-                acc_x   += (x_sa[i]     * w_i) * w_cur;
-                acc_y   += (y_sa[i]     * w_i) * w_cur;
+                acc_x += (x_sa[i] * w_i) * w_cur;
+                acc_y += (y_sa[i] * w_i) * w_cur;
                 if (res.sampling_sim_enabled) acc_rec += (y_rec_sa[i] * w_i) * w_cur;
                 w_cur *= w_step;
             }
@@ -2190,27 +2254,6 @@ public:
             res.X_spec[m]       = acc_x   * (norm_scale * dc_weight);
             res.Y_spec[m]       = acc_y   * (norm_scale * dc_weight);
             res.Y_recon_spec[m] = acc_rec * (norm_scale * dc_weight);
-        }
-
-        for (int m = 0; m < M_freq; ++m) {
-            double f_val = f_lo + (f_hi - f_lo) * double(m) / double(M_freq - 1);
-            res.freq_grid[m] = f_val;
-            double omega = res.is_discrete ? (f_val * PI) : (2.0 * PI * f_val);
-
-            Complex acc_x(0.0, 0.0), acc_y(0.0, 0.0);
-            Complex w_cur  = std::polar(1.0, -omega * t_sa_min);
-            Complex w_step = std::polar(1.0, -omega * step_t);
-
-            for (int i = 0; i < N_sa; ++i) {
-                double w_i = win[i];
-                acc_x += (x_sa[i] * w_i) * w_cur;
-                acc_y += (y_sa[i] * w_i) * w_cur;
-                w_cur *= w_step;
-            }
-            // Half-weight at DC (f = 0) for single-sided amplitude consistency
-            double dc_weight = (!res.is_discrete && std::abs(f_val) < 0.5 * res.rbw_hz) ? 0.5 : 1.0;
-            res.X_spec[m] = acc_x * (norm_scale * dc_weight);
-            res.Y_spec[m] = acc_y * (norm_scale * dc_weight);
         }
 
         double df_bin = (f_hi - f_lo) / double(M_freq - 1);
@@ -2258,49 +2301,61 @@ public:
     void updateTelemetryReadout() {
         const auto& d = canvas->data;
         if (!d.error_msg.empty()) {
-            status_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-                                         .arg(Theme::BANNER_ERR_BG, Theme::BANNER_ERR_BD));
-            banner_left->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;").arg(Theme::BANNER_ERR_FG));
-            banner_left->setText("⚠ Expression Error: " + QString::fromStdString(d.error_msg));
+            status_banner->setStyleSheet(QString(
+                "QFrame { background-color: %1; border: none; border-left: 3px solid %2; border-radius: 0px; }"
+            ).arg(Theme::BG_PANEL_ALT, Theme::BANNER_ERR_BD));
+            banner_left->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::BANNER_ERR_FG));
+            banner_left->setText("Expression Error: " + QString::fromStdString(d.error_msg));
+            banner_right->setText("");
             return;
         }
 
-        bool high_thd = d.nonlin_enabled && (d.thd_pct > 5.0);
-        status_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }")
-            .arg(high_thd ? Theme::BANNER_WARN_BG : Theme::BANNER_OK_BG,
-                 high_thd ? Theme::BANNER_WARN_BD : Theme::BANNER_OK_BD));
-        banner_left->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border:none;")
-            .arg(high_thd ? Theme::BANNER_WARN_FG : Theme::BANNER_OK_FG));
-        banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border:none;")
-            .arg(Theme::TEXT_PRIMARY));
+        bool warn = (d.nonlin_enabled && d.thd_pct > 5.0) || d.is_aliasing;
+        QString bd = warn ? Theme::BANNER_WARN_BD : Theme::BANNER_OK_BD;
+        QString fg = warn ? Theme::BANNER_WARN_FG : Theme::BANNER_OK_FG;
 
-        banner_left->setText(d.nonlin_enabled
-            ? "⚡ NONLINEAR DISTORTION ACTIVE  •  y(t) = g(x(t))"
-            : "✔ LINEAR SIGNAL MODE  •  y(t) = x(t)");
+        status_banner->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-left: 3px solid %2; border-radius: 0px; }"
+        ).arg(Theme::BG_PANEL_ALT, bd));
+        banner_left->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
+        banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
+
+        if (d.is_aliasing) {
+            banner_left->setText(QString("ALIASING ACTIVE (f_alias = %1 Hz)")
+                .arg(QString::fromStdString(PRECISION.fmt(d.aliased_freq))));
+        } else {
+            banner_left->setText(d.nonlin_enabled
+                ? "NONLINEAR MODE • y = g(x)"
+                : "LINEAR MODE • y = x");
+        }
         banner_right->setText(d.spectrum_pending
-            ? "⟳ Sweeping Spectrum..."
-            : QString("f₀ = %1 %2  |  RBW = %3  |  THD = %4%")
+            ? "Sweeping Spectrum..."
+            : QString("f₀ = %1 %2 | RBW = %3 | THD = %4%")
                 .arg(QString::fromStdString(PRECISION.fmt(d.fund_freq)))
                 .arg(d.is_discrete ? "π" : "Hz")
                 .arg(QString::fromStdString(PRECISION.fmt(d.rbw_hz)))
                 .arg(QString::fromStdString(PRECISION.fmt(d.thd_pct))));
 
-        m_card1->setText(QString("Out E_y: %1  |  P_y: %2\nIn  E_x: %3  |  P_x: %4")
-            .arg(QString::fromStdString(PRECISION.fmt(d.energy_y)))
-            .arg(QString::fromStdString(PRECISION.fmt(d.power_y)))
-            .arg(QString::fromStdString(PRECISION.fmt(d.energy_x)))
-            .arg(QString::fromStdString(PRECISION.fmt(d.power_x))));
+        m_card1->setText(fmtTelRows({
+            { QString("Out E_y: %1").arg(QString::fromStdString(PRECISION.fmt(d.energy_y))),
+              QString("P_y: %1").arg(QString::fromStdString(PRECISION.fmt(d.power_y))) },
+            { QString("In E_x: %1").arg(QString::fromStdString(PRECISION.fmt(d.energy_x))),
+              QString("P_x: %1").arg(QString::fromStdString(PRECISION.fmt(d.power_x))) }
+        }));
 
-        m_card2->setText(QString("DC Mean: %1\nRMS Value: %2")
-            .arg(QString::fromStdString(PRECISION.fmt(d.dc_y)))
-            .arg(QString::fromStdString(PRECISION.fmt(d.rms_y))));
+        m_card2->setText(fmtTelRows({
+            { QString("DC Mean: %1").arg(QString::fromStdString(PRECISION.fmt(d.dc_y))) },
+            { QString("RMS: %1").arg(QString::fromStdString(PRECISION.fmt(d.rms_y))) }
+        }));
 
-        m_card3->setText(QString("f₀: %1 %2 (|Y|=%3)\nRBW Δf: %4 %2  |  THD: %5%")
-            .arg(QString::fromStdString(PRECISION.fmt(d.fund_freq)))
-            .arg(d.is_discrete ? "×π" : "Hz")
-            .arg(QString::fromStdString(PRECISION.fmt(d.fund_mag)))
-            .arg(QString::fromStdString(PRECISION.fmt(d.rbw_hz)))
-            .arg(QString::fromStdString(PRECISION.fmt(d.thd_pct))));
+        m_card3->setText(fmtTelRows({
+            { QString("f₀: %1 %2 (|Y|=%3)")
+                .arg(QString::fromStdString(PRECISION.fmt(d.fund_freq)),
+                     d.is_discrete ? "×π" : "Hz",
+                     QString::fromStdString(PRECISION.fmt(d.fund_mag))) },
+            { QString("RBW: %1 %2").arg(QString::fromStdString(PRECISION.fmt(d.rbw_hz)), d.is_discrete ? "×π" : "Hz"),
+              QString("THD: %1%").arg(QString::fromStdString(PRECISION.fmt(d.thd_pct))) }
+        }));
 
         double ct = canvas->cursor_time;
         double cf = canvas->cursor_freq;
@@ -2317,13 +2372,16 @@ public:
             Yf_val = d.Y_spec[idx];
         }
 
-        m_card4->setText(QString("@ %1=%2:  CH1=%3, CH2=%4\n@ f=%5:  |Y|=%6, ∠=%7°")
-            .arg(d.is_discrete ? "n" : "t")
-            .arg(QString::fromStdString(PRECISION.fmt(ct)))
-            .arg(QString::fromStdString(PRECISION.fmt(xt_val.real())))
-            .arg(QString::fromStdString(PRECISION.fmt(yt_val.real())))
-            .arg(QString::fromStdString(PRECISION.fmt(cf)))
-            .arg(QString::fromStdString(PRECISION.fmt(std::abs(Yf_val))))
-            .arg(QString::fromStdString(PRECISION.fmt(std::arg(Yf_val) * 180.0 / PI))));
+        m_card4->setText(fmtTelRows({
+            { QString("@ %1=%2: CH1=%3, CH2=%4")
+                .arg(d.is_discrete ? "n" : "t",
+                     QString::fromStdString(PRECISION.fmt(ct)),
+                     QString::fromStdString(PRECISION.fmt(xt_val.real())),
+                     QString::fromStdString(PRECISION.fmt(yt_val.real()))) },
+            { QString("@ f=%1: |Y|=%2, ∠=%3°")
+                .arg(QString::fromStdString(PRECISION.fmt(cf)),
+                     QString::fromStdString(PRECISION.fmt(std::abs(Yf_val))),
+                     QString::fromStdString(PRECISION.fmt(std::arg(Yf_val) * 180.0 / PI))) }
+        }));
     }
 };

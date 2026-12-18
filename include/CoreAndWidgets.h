@@ -4208,6 +4208,112 @@ inline QPushButton* makeActionBtn(const QString& text, const QString& accent_fg,
     return b;
 }
 
+class PlotHeaderBar : public QFrame {
+public:
+    QPushButton* toggle_btn = nullptr;
+    QLabel*      title_lbl  = nullptr;
+    QPushButton* fit_btn    = nullptr;
+
+    explicit PlotHeaderBar(const QString& title, QWidget* parent = nullptr) : QFrame(parent) {
+        setStyleSheet(QString(
+            "PlotHeaderBar { background-color: %1; border: none; border-bottom: 1px solid %2; border-radius: 0px; }"
+        ).arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+
+        auto* root_v = new QVBoxLayout(this);
+        root_v->setContentsMargins(10, 6, 10, 6);
+        root_v->setSpacing(4);
+
+        auto* top_row = new QHBoxLayout();
+        top_row->setContentsMargins(0, 0, 0, 0);
+        top_row->setSpacing(8);
+
+        toggle_btn = makeActionBtn("«", Theme::TEXT_SECONDARY, Theme::BG_PANEL);
+        toggle_btn->setFixedWidth(26);
+        toggle_btn->setToolTip("Hide / Show Inspector Panel (Ctrl+B)");
+
+        title_lbl = new QLabel(title);
+        title_lbl->setStyleSheet(QString(
+            "QLabel { background: transparent; color: %1; font-weight: bold; font-size: 11px; letter-spacing: 0.6px; border: none; }"
+        ).arg(Theme::TEXT_SECONDARY));
+
+        inline_slot = new QHBoxLayout();
+        inline_slot->setContentsMargins(0, 0, 0, 0);
+        inline_slot->setSpacing(10);
+
+        fit_btn = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        fit_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+
+        top_row->addWidget(toggle_btn);
+        top_row->addWidget(title_lbl);
+        top_row->addStretch(1);
+        top_row->addLayout(inline_slot);
+        top_row->addWidget(fit_btn);
+        root_v->addLayout(top_row);
+
+        wrap_row = new QWidget(this);
+        wrap_row->setStyleSheet("QWidget { background: transparent; border: none; }");
+        wrap_slot = new FlowLayout(wrap_row, 0, 12, 4);
+        wrap_row->setVisible(false);
+        root_v->addWidget(wrap_row);
+    }
+
+    static QString checkboxStyle(const QString& active_col) {
+        return QString(
+            "QCheckBox { background: transparent; color: %1; font-weight: bold; font-size: 10px; border: none; }"
+            "QCheckBox:checked { color: %2; }"
+        ).arg(Theme::TEXT_PRIMARY, active_col);
+    }
+
+    void addControl(QWidget* w) {
+        controls.append(w);
+        if (is_wrapped) wrap_slot->addWidget(w);
+        else            inline_slot->addWidget(w);
+        updateLayoutMode();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* ev) override {
+        QFrame::resizeEvent(ev);
+        updateLayoutMode();
+    }
+    void showEvent(QShowEvent* ev) override {
+        QFrame::showEvent(ev);
+        updateLayoutMode();
+    }
+
+private:
+    QHBoxLayout*    inline_slot = nullptr;
+    QWidget*        wrap_row    = nullptr;
+    FlowLayout*     wrap_slot   = nullptr;
+    QList<QWidget*> controls;
+    bool            is_wrapped  = false;
+
+    void updateLayoutMode() {
+        int avail = width();
+        if (avail <= 0) return;
+        int needed = toggle_btn->sizeHint().width()
+                   + title_lbl->sizeHint().width()
+                   + fit_btn->sizeHint().width()
+                   + 52;
+        for (QWidget* w : controls) {
+            if (!w->isHidden()) needed += w->sizeHint().width() + 10;
+        }
+        bool need_wrap = (needed > avail);
+        if (need_wrap == is_wrapped) return;
+
+        for (QWidget* w : controls) {
+            if (is_wrapped) wrap_slot->removeWidget(w);
+            else            inline_slot->removeWidget(w);
+        }
+        is_wrapped = need_wrap;
+        for (QWidget* w : controls) {
+            if (is_wrapped) wrap_slot->addWidget(w);
+            else            inline_slot->addWidget(w);
+        }
+        wrap_row->setVisible(is_wrapped);
+    }
+};
+
 inline QScrollArea* wrapInLeftScroll(QWidget* left_w, int min_w = 340) {
     auto* sa = new QScrollArea();
     sa->setWidgetResizable(true);
@@ -4222,15 +4328,83 @@ inline QScrollArea* wrapInLeftScroll(QWidget* left_w, int min_w = 340) {
     return sa;
 }
 
-inline void configureMainSplitter(QSplitter* splitter, QWidget* left_scroll, QWidget* right_card) {
-    right_card->setMinimumWidth(280);
-    splitter->addWidget(left_scroll);
-    splitter->addWidget(right_card);
+class InspectorWidthSync : public QObject {
+public:
+    static InspectorWidthSync& instance() {
+        static InspectorWidthSync inst;
+        return inst;
+    }
+
+    void registerSplitter(QSplitter* sp) {
+        if (!sp) return;
+        splitters_.append(QPointer<QSplitter>(sp));
+        sp->installEventFilter(this);
+
+        QObject::connect(sp, &QSplitter::splitterMoved, this, [this, sp](int, int) {
+            if (syncing_ || !sp || sp->count() < 2) return;
+            if (!sp->widget(0)->isVisible()) return; // Ignore when collapsed via Ctrl+B
+            int w = sp->sizes().value(0);
+            if (w >= 200) {
+                shared_width_ = w;
+                propagateFrom(sp);
+            }
+        });
+    }
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* ev) override {
+        if (ev->type() == QEvent::Show) {
+            if (auto* sp = qobject_cast<QSplitter*>(obj)) {
+                QTimer::singleShot(0, sp, [this, sp]() { applyTo(sp); });
+            }
+        }
+        return QObject::eventFilter(obj, ev);
+    }
+
+private:
+    QList<QPointer<QSplitter>> splitters_;
+    int shared_width_ = 360;
+    bool syncing_ = false;
+
+    void applyTo(QSplitter* sp) {
+        if (!sp || sp->count() < 2 || !sp->widget(0)->isVisible()) return;
+        int total = sp->width();
+        if (total <= shared_width_ + 60) return;
+        if (sp->sizes().value(0) == shared_width_) return;
+
+        syncing_ = true;
+        sp->setSizes({shared_width_, std::max(100, total - shared_width_)});
+        syncing_ = false;
+    }
+
+    void propagateFrom(QSplitter* source) {
+        syncing_ = true;
+        for (int i = splitters_.size() - 1; i >= 0; --i) {
+            QSplitter* sp = splitters_[i];
+            if (!sp) {
+                splitters_.removeAt(i);
+                continue;
+            }
+            if (sp == source || sp->count() < 2 || !sp->widget(0)->isVisible()) continue;
+            int total = sp->width();
+            if (total > shared_width_ + 60) {
+                sp->setSizes({shared_width_, std::max(100, total - shared_width_)});
+            }
+        }
+        syncing_ = false;
+    }
+};
+
+inline void configureMainSplitter(QSplitter* splitter, QWidget* left_w, QWidget* right_w, bool sync_width = true) {
+    splitter->addWidget(left_w);
+    splitter->addWidget(right_w);
     splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(2);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({420, 680});
+    splitter->setSizes({360, 840});
+    if (sync_width) {
+        InspectorWidthSync::instance().registerSplitter(splitter);
+    }
 }
 
 // Flat, Borderless Editable Poles (×) & Zeros (○) Sub-Table (No Nested Card Borders)

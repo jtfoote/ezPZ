@@ -21,6 +21,15 @@ public:
     QPushButton *push_g_btn = nullptr;
     QPushButton *push_t_btn = nullptr;
 
+    void setStatusBanner(const QString& text, const QString& fg_col, const QString& stripe_col, bool bold = false) {
+        if (!status_lbl) return;
+        status_lbl->setStyleSheet(QString(
+            "QLabel { background-color: %1; color: %2; border: none; border-left: 3px solid %3; "
+            "padding: 5px 8px; font-size: 10px; font-weight: %4; }"
+        ).arg(Theme::BG_PANEL_ALT, fg_col, stripe_col, bold ? "bold" : "normal"));
+        status_lbl->setText(text);
+    }
+
     BlockDiagramStudioTab(SharedSystemModel* m,
                           std::function<void(const std::vector<Complex>&, const std::vector<Complex>&, double)> push_cb,
                           QWidget* parent = nullptr)
@@ -29,126 +38,132 @@ public:
         auto* root_l = new QHBoxLayout(this);
         root_l->setContentsMargins(0, 0, 0, 0);
         auto* splitter = new QSplitter(Qt::Horizontal, this);
+        splitter->setHandleWidth(2);
         root_l->addWidget(splitter);
 
         auto* left_w = new QWidget();
         auto* left_l = new QVBoxLayout(left_w);
-        left_l->setContentsMargins(0, 0, 6, 0);
-        left_l->setSpacing(6);
+        left_l->setContentsMargins(0, 0, 0, 0);
+        left_l->setSpacing(0);
 
-        // 1. Palette & Templates Card
+        // 1. Palette & Templates Section
         auto* tools_card = makeCard();
         auto* tl = new QVBoxLayout(tools_card);
-        auto* t_hdr = new QLabel("Block Diagram Builder & Templates");
-        t_hdr->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
-        tl->addWidget(t_hdr);
+        tl->setContentsMargins(10, 8, 10, 8);
+        tl->setSpacing(6);
+        tl->addWidget(makeSectionHeader("Builder & Templates"));
 
-        auto* add_row = new FlowLayout(nullptr, 0, 6, 4);
-        auto* b_blk = makeActionBtn("+ Block G(s)", Theme::ACCENT_ZERO);
-        auto* b_sum = makeActionBtn("+ Sum Σ", Theme::ACCENT_PID);
-        auto* b_br  = makeActionBtn("+ Branch •", Theme::ACCENT_LOCUS);
+        auto* add_row = new FlowLayout(nullptr, 0, 5, 4);
+        auto* b_blk = makeActionBtn("+ Block G(s)", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto* b_sum = makeActionBtn("+ Sum Σ",      Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto* b_br  = makeActionBtn("+ Branch •",   Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         add_row->addWidget(b_blk); add_row->addWidget(b_sum); add_row->addWidget(b_br);
         tl->addLayout(add_row);
 
-        auto* tmpl_row = new FlowLayout(nullptr, 0, 6, 4);
+        auto* tmpl_row = new FlowLayout(nullptr, 0, 5, 4);
         for (const auto& [lbl, key] : std::vector<std::pair<QString, std::string>>{
-            {"Unity Feedback", "unity"}, {"G1·G2 + H1", "cascade"}, {"Inner + Outer Loop", "nested"}, {"Parallel FF", "parallel"}
+            {"Unity Feedback", "unity"}, {"G1·G2 + H1", "cascade"}, {"Inner + Outer", "nested"}, {"Parallel FF", "parallel"}
         }) {
-            auto* b = makeActionBtn(lbl, Theme::TEXT_PRIMARY);
+            auto* b = makeActionBtn(lbl, Theme::TEXT_SECONDARY, Theme::BG_INPUT);
             connect(b, &QPushButton::clicked, this, [this, key]() { loadTemplate(key); });
             tmpl_row->addWidget(b);
         }
         tl->addLayout(tmpl_row);
         left_l->addWidget(tools_card);
 
-        // 2. Selected Block / Wire Inspector Card
+        // 2. Selected Block / Wire Inspector Section
         auto* insp_card = makeCard();
         auto* il = new QVBoxLayout(insp_card);
+        il->setContentsMargins(10, 8, 10, 8);
+        il->setSpacing(6);
+
         auto* ihdr = new QHBoxLayout();
-        auto* it = new QLabel("Selected Element Inspector");
-        it->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::ACCENT_PID));
-        auto* del_btn = makeActionBtn("Delete ⌫", Theme::ACCENT_POLE);
+        ihdr->setContentsMargins(0, 0, 0, 0);
+        auto* del_btn = makeActionBtn("Delete ⌫", Theme::BANNER_ERR_FG, Theme::BG_PANEL_ALT);
         del_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        ihdr->addWidget(it, 1); ihdr->addWidget(del_btn);
+        ihdr->addWidget(makeSectionHeader("Selected Element"), 1);
+        ihdr->addWidget(del_btn);
         il->addLayout(ihdr);
 
         auto* igrid = new QGridLayout();
+        igrid->setContentsMargins(0, 0, 0, 0);
+        igrid->setHorizontalSpacing(6);
+        igrid->setVerticalSpacing(4);
         lbl_edit = makeDarkEntry("G1(s)");
         num_edit = makeDarkEntry("2");
         den_edit = makeDarkEntry("s + 1");
-        auto* l1 = new QLabel("Block Name:"); l1->setStyleSheet("color: #94a3b8; font-weight: bold; border:none;");
-        auto* l2 = new QLabel("Num(s):"); l2->setStyleSheet("color: #38bdf8; font-family: Monospace; font-weight: bold; border:none;");
-        auto* l3 = new QLabel("Den(s):"); l3->setStyleSheet("color: #ff5f56; font-family: Monospace; font-weight: bold; border:none;");
+        auto* l1 = new QLabel("Label:");
+        l1->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        auto* l2 = new QLabel("Num(s):");
+        l2->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+        auto* l3 = new QLabel("Den(s):");
+        l3->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
         igrid->addWidget(l1, 0, 0); igrid->addWidget(lbl_edit, 0, 1);
         igrid->addWidget(l2, 1, 0); igrid->addWidget(num_edit, 1, 1);
         igrid->addWidget(l3, 2, 0); igrid->addWidget(den_edit, 2, 1);
+        igrid->setColumnStretch(1, 1);
         il->addLayout(igrid);
 
-        auto* ibar = new FlowLayout(nullptr, 0, 6, 4);
-        auto* apply_b = makeActionBtn("Apply Num/Den ↵", Theme::ACCENT_PID);
-        auto* flip_b  = makeActionBtn("Flip Wire Sign (±)", Theme::ACCENT_OPEN);
-        auto* rev_b   = makeActionBtn("Reverse Dir (A⇄B)", Theme::ACCENT_ASYMP);
+        auto* ibar = new FlowLayout(nullptr, 0, 5, 4);
+        auto* apply_b = makeActionBtn("Apply ↵",          Theme::TEXT_PRIMARY,   Theme::BG_PANEL_ALT);
+        auto* flip_b  = makeActionBtn("Flip Sign (±)",    Theme::TEXT_PRIMARY,   Theme::BG_PANEL_ALT);
+        auto* rev_b   = makeActionBtn("Reverse (A⇄B)",    Theme::TEXT_SECONDARY, Theme::BG_PANEL_ALT);
         rev_b->setToolTip("Swap source and destination direction of the selected wire");
         ibar->addWidget(apply_b); ibar->addWidget(flip_b); ibar->addWidget(rev_b);
         il->addLayout(ibar);
         left_l->addWidget(insp_card);
 
-        // 3. Reduced Equivalent G_eq(s) & T(s) Card + Manual Push
+        // 3. Reduced Equivalent G_eq(s) & T(s) Section + Manual Push
         auto* res_card = makeCard();
         auto* rl = new QVBoxLayout(res_card);
-        auto* rt = new QLabel("Reduced Transfer Functions  G_eq(s) & T(s)");
-        rt->setWordWrap(true);
-        rt->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        rl->addWidget(rt);
+        rl->setContentsMargins(10, 8, 10, 8);
+        rl->setSpacing(6);
+        rl->addWidget(makeSectionHeader("Reduced Transfer Functions"));
 
         geq_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_ZERO), QColor(Theme::BG_INPUT), 10);
         geq_pz_lbl = new QLabel("Poles: — | Zeros: —");
         geq_pz_lbl->setWordWrap(true);
-        geq_pz_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-size: 10px; border:none;");
+        geq_pz_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
         rl->addWidget(geq_math_w);
         rl->addWidget(geq_pz_lbl);
 
         ts_math_w = new MathFormulaWidget("", QColor(Theme::ACCENT_LOCUS), QColor(Theme::BG_INPUT), 10);
         ts_pz_lbl = new QLabel("Poles: — | Zeros: —");
         ts_pz_lbl->setWordWrap(true);
-        ts_pz_lbl->setStyleSheet("color: #94a3b8; font-family: Monospace; font-size: 10px; border:none;");
+        ts_pz_lbl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
         rl->addWidget(ts_math_w);
         rl->addWidget(ts_pz_lbl);
 
-        push_g_btn = makeActionBtn("Export G_eq(s) → Suite Plant ➔", "#0b0e14", Theme::ACCENT_ZERO);
-        push_t_btn = makeActionBtn("Export Closed-Loop T(s) → Suite Plant ➔", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        push_g_btn = new QPushButton("Export G_eq(s) → Suite Plant");
+        push_g_btn->setCursor(Qt::PointingHandCursor);
+        push_t_btn = new QPushButton("Export Closed-Loop T(s) → Suite Plant");
+        push_t_btn->setCursor(Qt::PointingHandCursor);
         rl->addWidget(push_g_btn);
         rl->addWidget(push_t_btn);
 
-        status_lbl = new QLabel("Isolated Workspace: Changes here do NOT overwrite Tabs 1–6 until you click Export.");
+        status_lbl = new QLabel("");
         status_lbl->setWordWrap(true);
-        status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
+        setStatusBanner("Isolated Workspace: Changes here do not overwrite Tabs 1–6 until you click Export.",
+                        Theme::TEXT_SECONDARY, Theme::BORDER_INPUT);
         rl->addWidget(status_lbl);
         left_l->addWidget(res_card);
-        left_l->addStretch();
+        left_l->addStretch(1);
 
-        // Right Canvas with Header Toolbar (Fit View + Export SVG)
-        auto* right_card = makeCard();
-        auto* right_l = new QVBoxLayout(right_card);
+        // Right Canvas Panel (Flush PlotHeaderBar + Full-Bleed Canvas + Slim Footer)
+        auto* right_w = new QWidget();
+        auto* right_l = new QVBoxLayout(right_w);
+        right_l->setContentsMargins(0, 0, 0, 0);
+        right_l->setSpacing(0);
 
-        auto* canvas_hdr = new QHBoxLayout();
-        canvas_hdr->setContentsMargins(0, 0, 0, 0);
-        auto* ct = new QLabel("Interactive Block Diagram Canvas");
-        ct->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
-        auto* svg_b = makeActionBtn("Export SVG", Theme::ACCENT_ZERO, Theme::BG_PANEL);
+        auto* plot_hdr = new PlotHeaderBar("INTERACTIVE BLOCK DIAGRAM CANVAS");
+        plot_hdr->title_lbl->setToolTip("Drag Node: Move  |  Shift+Click / R-Click A → B: Wire  |  Scroll / +/-: Zoom  |  Drag Empty / R-Drag: Pan  |  Dbl-Click Wire: ±");
+        auto* toggle_panel_btn = plot_hdr->toggle_btn;
+        auto* fit_b            = plot_hdr->fit_btn;
+
+        auto* svg_b = makeActionBtn("Export SVG", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         svg_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        auto* fit_b = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
-        fit_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        canvas_hdr->addWidget(ct);
-        canvas_hdr->addStretch();
-        canvas_hdr->addWidget(svg_b);
-        canvas_hdr->addWidget(fit_b);
-        right_l->addLayout(canvas_hdr);
-
-        auto* hint_l = new QLabel("(Drag Node: Move • Shift+Click / R-Click A → B: Wire • Scroll / +/-: Zoom • Drag Empty / R-Drag: Pan • Dbl-Click Wire: ±)");
-        hint_l->setWordWrap(true);
-        hint_l->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_SECONDARY));
-        right_l->addWidget(hint_l);
+        plot_hdr->addControl(svg_b);
+        right_l->addWidget(plot_hdr);
 
         canvas = new BlockDiagramCanvas();
         canvas->nodes = &nodes;
@@ -156,7 +171,23 @@ public:
         attachCanvasZoomShortcuts(this, canvas);
         right_l->addWidget(canvas, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
+        auto* hint_bar = new QLabel("Drag Node: Move  •  Shift+Click / R-Click A → B: Wire  •  Dbl-Click Wire: ±  •  Scroll: Zoom  •  R-Drag: Pan");
+        hint_bar->setWordWrap(true);
+        hint_bar->setStyleSheet(QString(
+            "QLabel { background-color: %1; color: %2; font-size: 10px; padding: 4px 10px; border: none; border-top: 1px solid %3; }"
+        ).arg(Theme::BG_HEADER, Theme::TEXT_MUTED, Theme::BORDER_PANEL));
+        right_l->addWidget(hint_bar);
+
+        auto* left_scroll = wrapInLeftScroll(left_w, 300);
+        configureMainSplitter(splitter, left_scroll, right_w);
+        auto toggleInspector = [left_scroll, toggle_panel_btn]() {
+            bool show = !left_scroll->isVisible();
+            left_scroll->setVisible(show);
+            toggle_panel_btn->setText(show ? "«" : "»");
+        };
+        connect(toggle_panel_btn, &QPushButton::clicked, this, toggleInspector);
+        auto* sc_panel = new QShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier, Qt::Key_B)), this);
+        connect(sc_panel, &QShortcut::activated, this, toggleInspector);
 
         // Connections
         connect(fit_b, &QPushButton::clicked, this, [this]() { canvas->resetView(); });
@@ -219,8 +250,8 @@ public:
                             den_edit->setText(QString::fromStdString(norm_den));
                             updating_inspector = false;
                         } catch (const std::exception& ex) {
-                            status_lbl->setStyleSheet("color: #ef4444; font-size: 10px; font-weight: bold; border:none;");
-                            status_lbl->setText(QString("⚠ Polynomial error: %1").arg(ex.what()));
+                            setStatusBanner(QString("⚠ Polynomial error: %1").arg(ex.what()),
+                                            Theme::BANNER_ERR_FG, Theme::BANNER_ERR_BD, true);
                             canvas->update();
                             return;
                         }
@@ -258,8 +289,8 @@ public:
                         if (n.id == e.dst_id) d_kind = n.kind;
                     }
                     if (s_kind == "INPUT" || d_kind == "OUTPUT") {
-                        status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
-                        status_lbl->setText("⚠ Cannot reverse wire into INPUT R(s) or out of OUTPUT Y(s).");
+                        setStatusBanner("⚠ Cannot reverse wire into INPUT R(s) or out of OUTPUT Y(s).",
+                                        Theme::BANNER_WARN_FG, Theme::BANNER_WARN_BD, true);
                         return;
                     }
                     std::swap(e.src_id, e.dst_id);
@@ -301,15 +332,15 @@ public:
         connect(push_g_btn, &QPushButton::clicked, this, [this]() {
             if (last_sol.has_value() && onManualPush) {
                 onManualPush(last_sol->poles_G, last_sol->zeros_G, last_sol->gain_G);
-                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
-                status_lbl->setText("✔ Exported Equivalent Open-Loop G_eq(s) to Tabs 1–6!");
+                setStatusBanner("✔ Exported Equivalent Open-Loop G_eq(s) to Tabs 1–6.",
+                                Theme::BANNER_OK_FG, Theme::BANNER_OK_BD, true);
             }
         });
         connect(push_t_btn, &QPushButton::clicked, this, [this]() {
             if (last_sol.has_value() && onManualPush) {
                 onManualPush(last_sol->poles_T, last_sol->zeros_T, last_sol->gain_T);
-                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
-                status_lbl->setText("✔ Exported Closed-Loop T(s) to Tabs 1–6!");
+                setStatusBanner("✔ Exported Closed-Loop T(s) to Tabs 1–6.",
+                                Theme::BANNER_OK_FG, Theme::BANNER_OK_BD, true);
             }
         });
 
@@ -349,11 +380,12 @@ public:
                     if (n.id == e.src_id) s_lbl = n.label;
                     if (n.id == e.dst_id) d_lbl = n.label;
                 }
-                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_OPEN));
-                status_lbl->setText(QString("Selected Wire:  %1  →  %2   [Sign: %3]  (Dbl-Click wire to flip ±, or click Reverse Dir A⇄B)")
-                    .arg(QString::fromStdString(s_lbl))
-                    .arg(QString::fromStdString(d_lbl))
-                    .arg(e.sign >= 0 ? "+" : "−"));
+                setStatusBanner(
+                    QString("Selected Wire: %1 → %2  [Sign: %3]  (Dbl-Click wire to flip ±, or click Reverse A⇄B)")
+                        .arg(QString::fromStdString(s_lbl))
+                        .arg(QString::fromStdString(d_lbl))
+                        .arg(e.sign >= 0 ? "+" : "−"),
+                    Theme::TEXT_PRIMARY, Theme::ACCENT_OPEN);
                 break;
             }
         }
@@ -435,11 +467,11 @@ public:
                 .arg(QString::fromStdString(fmtVec(sol.zeros_T))));
 
             if (!sol.warning_msg.empty()) {
-                status_lbl->setStyleSheet("color: #fb923c; font-size: 10px; font-weight: bold; border:none;");
-                status_lbl->setText(QString::fromStdString("⚠ " + sol.warning_msg));
+                setStatusBanner(QString::fromStdString("⚠ " + sol.warning_msg),
+                                Theme::BANNER_WARN_FG, Theme::BANNER_WARN_BD, true);
             } else if (canvas->selected_edge_id.empty()) {
-                status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::ACCENT_PID));
-                status_lbl->setText("Isolated Workspace: Changes here do NOT overwrite Tabs 1–6 until you click Export.");
+                setStatusBanner("Isolated Workspace: Changes here do not overwrite Tabs 1–6 until you click Export.",
+                                Theme::TEXT_SECONDARY, Theme::BORDER_INPUT);
             }
 
             bool has_sym_k = BlockDiagramAlgebraEngine::containsSymbolK(*canvas->nodes);
@@ -450,21 +482,23 @@ public:
 
                 if (has_sym_k) {
                     QString disabled_style = QString(
-                        "QPushButton { background-color: %1; color: #64748b; border: 1px solid %2; border-radius: 4px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
-                    ).arg(Theme::BG_INPUT, Theme::BORDER_INPUT);
+                        "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
+                    ).arg(Theme::BG_INPUT, Theme::TEXT_MUTED, Theme::BORDER_INPUT);
                     push_g_btn->setStyleSheet(disabled_style);
                     push_t_btn->setStyleSheet(disabled_style);
                     push_g_btn->setText("Export Disabled (Contains Symbolic 'K')");
                     push_t_btn->setText("Export Disabled (Contains Symbolic 'K')");
                 } else {
                     push_g_btn->setStyleSheet(QString(
-                        "QPushButton { background-color: %1; color: #0b0e14; border: 1px solid %2; border-radius: 4px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
-                    ).arg(Theme::ACCENT_ZERO, Theme::ACCENT_ZERO));
+                        "QPushButton { background-color: %1; color: #ffffff; border: 1px solid %1; border-radius: 2px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
+                        "QPushButton:hover { border-color: %2; }"
+                    ).arg(Theme::BG_KEY_ACCENT, Theme::TEXT_PRIMARY));
                     push_t_btn->setStyleSheet(QString(
-                        "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
-                    ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
-                    push_g_btn->setText("Export G_eq(s) → Suite Plant ➔");
-                    push_t_btn->setText("Export Closed-Loop T(s) → Suite Plant ➔");
+                        "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 5px 10px; font-weight: bold; font-size: 11px; }"
+                        "QPushButton:hover { border-color: %4; }"
+                    ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BORDER_FOCUS));
+                    push_g_btn->setText("Export G_eq(s) → Suite Plant");
+                    push_t_btn->setText("Export Closed-Loop T(s) → Suite Plant");
                 }
             }
         } catch (const std::exception& e) {

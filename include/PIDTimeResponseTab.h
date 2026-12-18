@@ -261,41 +261,22 @@ public:
 
         // Right Plot Panel (Flush Canvas + Flat Header Strip)
         auto* right_w = new QWidget();
-        right_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_WINDOW));
         auto* right_l = new QVBoxLayout(right_w);
         right_l->setContentsMargins(0, 0, 0, 0);
         right_l->setSpacing(0);
 
-        auto* plot_hdr = new QFrame();
-        plot_hdr->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-bottom: 1px solid %2; }")
-                                .arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
-        auto* plot_hdr_l = new QHBoxLayout(plot_hdr);
-        plot_hdr_l->setContentsMargins(12, 6, 12, 6);
-        plot_hdr_l->setSpacing(10);
+        auto* plot_hdr = new PlotHeaderBar("TIME-DOMAIN RESPONSE  y(t)");
+        plot_hdr->title_lbl->setToolTip("L-Click: Move Cursor t  |  Scroll / +/-: Zoom  |  R-Drag: Pan");
+        auto* toggle_panel_btn = plot_hdr->toggle_btn;
+        auto* fit_b            = plot_hdr->fit_btn;
 
-        auto* pt = new QLabel("TIME-DOMAIN RESPONSE  y(t)");
-        pt->setToolTip("L-Click: Move Cursor t  |  Scroll / +/-: Zoom  |  R-Drag: Pan");
-        pt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; letter-spacing: 0.6px; border: none;").arg(Theme::TEXT_SECONDARY));
+        chk_ol       = new QCheckBox("Open-Loop");     chk_ol->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_OPEN));
+        auto* chk_u  = new QCheckBox("Control u(t)");  chk_u->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_POLE));
+        auto* chk_in = new QCheckBox("s-Plane Inset"); chk_in->setChecked(true); chk_in->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_PID));
 
-        auto makePlotChkStyle = [](const QString& active_col) {
-            return QString(
-                "QCheckBox { color: %1; font-weight: bold; font-size: 10px; border: none; }"
-                "QCheckBox:checked { color: %2; }"
-            ).arg(Theme::TEXT_PRIMARY, active_col);
-        };
-
-        chk_ol       = new QCheckBox("Open-Loop");     chk_ol->setStyleSheet(makePlotChkStyle(Theme::ACCENT_OPEN));
-        auto* chk_u  = new QCheckBox("Control u(t)");  chk_u->setStyleSheet(makePlotChkStyle(Theme::ACCENT_POLE));
-        auto* chk_in = new QCheckBox("s-Plane Inset"); chk_in->setChecked(true); chk_in->setStyleSheet(makePlotChkStyle(Theme::ACCENT_PID));
-        auto* fit_b  = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
-        fit_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-
-        plot_hdr_l->addWidget(pt);
-        plot_hdr_l->addStretch(1);
-        plot_hdr_l->addWidget(chk_ol);
-        plot_hdr_l->addWidget(chk_u);
-        plot_hdr_l->addWidget(chk_in);
-        plot_hdr_l->addWidget(fit_b);
+        for (QCheckBox* w : {chk_ol, chk_u, chk_in}) {
+            plot_hdr->addControl(w);
+        }
         right_l->addWidget(plot_hdr);
 
         canvas = new TimeResponseCanvas(false);
@@ -303,7 +284,16 @@ public:
         attachCanvasZoomShortcuts(this, canvas);
         right_l->addWidget(canvas, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 300), right_w);
+        auto* left_scroll = wrapInLeftScroll(left_w, 300);
+        configureMainSplitter(splitter, left_scroll, right_w);
+        auto toggleInspector = [left_scroll, toggle_panel_btn]() {
+            bool show = !left_scroll->isVisible();
+            left_scroll->setVisible(show);
+            toggle_panel_btn->setText(show ? "«" : "»");
+        };
+        connect(toggle_panel_btn, &QPushButton::clicked, this, toggleInspector);
+        auto* sc_panel = new QShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier, Qt::Key_B)), this);
+        connect(sc_panel, &QShortcut::activated, this, toggleInspector);
 
         // Connections
         connect(solve_btn, &QPushButton::clicked, this, &PIDTimeResponseTab::applyPolyNumDen);

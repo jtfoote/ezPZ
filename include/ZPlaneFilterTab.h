@@ -6,7 +6,7 @@
 // Tab 3: z-Plane & Digital Filter Root Locus View (With Unified Controller C(z))
 // =============================================================================
 class ZPlaneFilterTab : public QWidget {
- Q_OBJECT
+    Q_OBJECT
 public:
     SharedSystemModel* model;
     std::function<void(double)> onSendToDiscreteSim;
@@ -37,37 +37,52 @@ public:
         auto* root_layout = new QHBoxLayout(this);
         root_layout->setContentsMargins(0, 0, 0, 0);
         auto* splitter = new QSplitter(Qt::Horizontal, this);
+        splitter->setHandleWidth(2);
         root_layout->addWidget(splitter);
 
         auto* left_w = new QWidget();
         auto* left_v = new QVBoxLayout(left_w);
-        left_v->setContentsMargins(0, 0, 6, 0);
-        left_v->setSpacing(6);
+        left_v->setContentsMargins(0, 0, 0, 0);
+        left_v->setSpacing(0);
 
-        // 1. Num(z) / Den(z) Solver Card
+        const QString combo_ss = QString(
+            "QComboBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 6px; font-weight: bold; font-size: 11px; }"
+            "QComboBox:hover { border-color: %4; }"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BORDER_FOCUS);
+
+        // 1. Plant / Filter H(z) Polynomial & Pole-Zero Section
         auto* poly_card = makeCard();
         auto* poly_l = new QVBoxLayout(poly_card);
-        poly_l->setContentsMargins(10, 6, 10, 6);
+        poly_l->setContentsMargins(10, 8, 10, 8);
+        poly_l->setSpacing(6);
+
         auto* poly_hdr = new QHBoxLayout();
-        auto* t1 = new QLabel("Plant / Filter  H(z) = Kd · Num(z) / Den(z)");
-        t1->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        auto* solve_btn = makeActionBtn("Solve", Theme::ACCENT_ASYMP);
+        poly_hdr->setContentsMargins(0, 0, 0, 0);
+        auto* solve_btn = makeActionBtn("Solve", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        poly_hdr->addWidget(t1, 1); poly_hdr->addWidget(solve_btn);
+        poly_hdr->addWidget(makeSectionHeader("Plant / Filter  H(z) = Kd · Num(z) / Den(z)"), 1);
+        poly_hdr->addWidget(solve_btn);
         poly_l->addLayout(poly_hdr);
 
         auto* pgrid = new QGridLayout();
+        pgrid->setContentsMargins(0, 0, 0, 0);
+        pgrid->setHorizontalSpacing(6);
+        pgrid->setVerticalSpacing(4);
         num_edit = makeDarkEntry();
         den_edit = makeDarkEntry();
-        auto* nl = new QLabel("Num(z):"); nl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
-        auto* dl = new QLabel("Den(z):"); dl->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; border:none;").arg(Theme::TEXT_SECONDARY));
+        auto* nl = new QLabel("Num(z):");
+        nl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+        auto* dl = new QLabel("Den(z):");
+        dl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
         pgrid->addWidget(nl, 0, 0); pgrid->addWidget(num_edit, 0, 1);
-        pgrid->addWidget(dl, 0, 2); pgrid->addWidget(den_edit, 0, 3);
+        pgrid->addWidget(dl, 1, 0); pgrid->addWidget(den_edit, 1, 1);
+        pgrid->setColumnStretch(1, 1);
         poly_l->addLayout(pgrid);
 
-        poly_status_lbl = new QLabel("Enter z-polynomials (e.g. z^2-0.94z+0.33) and press Enter / Solve");
+        poly_status_lbl = new QLabel("");
         poly_status_lbl->setWordWrap(true);
-        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
+        poly_status_lbl->setVisible(false);
+        poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
         poly_l->addWidget(poly_status_lbl);
 
         auto* pz_row = new QHBoxLayout();
@@ -108,150 +123,185 @@ public:
             evaluateCurrent(true);
         };
 
-        // 3. Digital Filter Synthesizer & Test Point z Card
+        // 3. Digital Filter Synthesizer Section
         auto* synth_card = makeCard();
         auto* synth_l = new QVBoxLayout(synth_card);
-        synth_l->setContentsMargins(10, 6, 10, 6);
+        synth_l->setContentsMargins(10, 8, 10, 8);
+        synth_l->setSpacing(6);
+
+        synth_l->addWidget(makeSectionHeader("Filter Synthesizer"));
+
         auto* shdr = new QHBoxLayout();
-        auto* st = new QLabel("Filter Preset:");
-        st->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
+        shdr->setContentsMargins(0, 0, 0, 0);
+        shdr->setSpacing(6);
         preset_combo = new QComboBox();
         preset_combo->setMinimumWidth(110);
         preset_combo->addItems({
             "Butterworth LPF (2nd)", "Butterworth HPF (2nd)", "Biquad Band-Pass",
             "Biquad Notch", "Moving Avg FIR (4-Tap)", "Tustin from s-Plane G(s)", "Matched z=e^(sTs) from G(s)"
         });
-        preset_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 3px; font-weight: bold; font-size: 11px;")
-                                    .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
-        auto* synth_btn = makeActionBtn("Synthesize H(z)", Theme::ACCENT_ASYMP);
+        preset_combo->setStyleSheet(combo_ss);
+        auto* synth_btn = makeActionBtn("Synthesize", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         synth_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        shdr->addWidget(st); shdr->addWidget(preset_combo, 1); shdr->addWidget(synth_btn);
+        shdr->addWidget(preset_combo, 1);
+        shdr->addWidget(synth_btn);
         synth_l->addLayout(shdr);
 
         auto* sbot = new FlowLayout(nullptr, 0, 6, 4);
-        cutoff_edit = makeDarkEntry("0.25", 46);
+        cutoff_edit = makeDarkEntry("0.25", 48);
         kd_edit     = makeDarkEntry(QString::number(model->filter_gain), 52);
-        ts_edit     = makeDarkEntry(QString::number(model->ts), 46);
-        auto* snap_uc_btn = makeActionBtn("z = e^(jΩc)", Theme::ACCENT_ZERO);
+        ts_edit     = makeDarkEntry(QString::number(model->ts), 48);
+        auto* snap_uc_btn = makeActionBtn("z = e^(jΩc)", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         auto addInline = [&](const QString& lbl, QWidget* w) {
-            auto* l = new QLabel(lbl); l->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
-            sbot->addWidget(l); sbot->addWidget(w);
+            auto* l = new QLabel(lbl);
+            l->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+            sbot->addWidget(l);
+            sbot->addWidget(w);
         };
         addInline("Ωc/π:", cutoff_edit);
-        addInline("Gain Kd:", kd_edit);
+        addInline("Kd:", kd_edit);
         addInline("Ts (s):", ts_edit);
         sbot->addWidget(snap_uc_btn);
         synth_l->addLayout(sbot);
+        left_v->addWidget(synth_card);
+
+        // 4. Test Point z & Cartesian / Polar Switcher Section
+        auto* tp_card = makeCard();
+        auto* tp_l = new QVBoxLayout(tp_card);
+        tp_l->setContentsMargins(10, 8, 10, 8);
+        tp_l->setSpacing(5);
 
         auto* tp_hdr = new QHBoxLayout();
-        auto* tp_t = new QLabel("Test Point z & Tolerance");
-        tp_t->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
+        tp_hdr->setContentsMargins(0, 0, 0, 0);
         cart_radio  = new QRadioButton("Cartesian"); cart_radio->setChecked(true);
         polar_radio = new QRadioButton("Polar");
         for (auto* rb : {cart_radio, polar_radio}) {
-            rb->setStyleSheet(QString("QRadioButton { color: %1; font-weight: bold; font-size: 11px; border: none; }").arg(Theme::TEXT_PRIMARY));
+            rb->setStyleSheet(QString("QRadioButton { color: %1; font-weight: bold; font-size: 10px; border: none; }").arg(Theme::TEXT_SECONDARY));
         }
-        tp_hdr->addWidget(tp_t); tp_hdr->addStretch(); tp_hdr->addWidget(cart_radio); tp_hdr->addWidget(polar_radio);
-        synth_l->addLayout(tp_hdr);
+        tp_hdr->addWidget(makeSectionHeader("Test Point  z"));
+        tp_hdr->addStretch();
+        tp_hdr->addWidget(cart_radio);
+        tp_hdr->addWidget(polar_radio);
+        tp_l->addLayout(tp_hdr);
 
         auto* tp_grid = new QGridLayout();
-        tp_lbl1 = new QLabel("Real Re(z)"); tp_lbl1->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
-        tp_lbl2 = new QLabel("Imag Im(z)"); tp_lbl2->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
-        auto* l_tl = new QLabel("Tol (±°)"); l_tl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+        tp_grid->setContentsMargins(0, 0, 0, 0);
+        tp_grid->setHorizontalSpacing(6);
+        tp_grid->setVerticalSpacing(4);
+        tp_lbl1 = new QLabel("Real Re(z)"); tp_lbl1->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        tp_lbl2 = new QLabel("Imag Im(z)"); tp_lbl2->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
+        auto* l_tl = new QLabel("Tol (±°)"); l_tl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
         tp_v1_edit = makeDarkEntry(QString::number(model->z_test_point.real()));
         tp_v2_edit = makeDarkEntry(QString::number(model->z_test_point.imag()));
         tol_edit   = makeDarkEntry(QString::number(model->z_rl_tol_deg), 55);
         tp_grid->addWidget(tp_lbl1, 0, 0); tp_grid->addWidget(tp_v1_edit, 1, 0);
         tp_grid->addWidget(tp_lbl2, 0, 1); tp_grid->addWidget(tp_v2_edit, 1, 1);
         tp_grid->addWidget(l_tl,    0, 2); tp_grid->addWidget(tol_edit,   1, 2);
-        synth_l->addLayout(tp_grid);
-        left_v->addWidget(synth_card);
+        tp_l->addLayout(tp_grid);
+        left_v->addWidget(tp_card);
 
-        // 4. z-Domain Evaluation & Difference Equation Banner Card
+        // 5. z-Domain Evaluation & Difference Equation Section
         auto* res_card = makeCard();
         auto* res_l = new QVBoxLayout(res_card);
-        res_l->setContentsMargins(10, 6, 10, 6);
+        res_l->setContentsMargins(10, 8, 10, 8);
+        res_l->setSpacing(6);
+
         auto* res_hdr = new QHBoxLayout();
-        auto* rt_lbl = new QLabel("z-Domain Evaluation");
-        rt_lbl->setStyleSheet(QString("color: %1; font-weight: bold; border:none;").arg(Theme::TEXT_PRIMARY));
-        auto* send_btn = makeActionBtn("Send Gain to Sim", Theme::ACCENT_PID);
+        res_hdr->setContentsMargins(0, 0, 0, 0);
+        auto* send_btn = makeActionBtn("Send Gain to Sim", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         send_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        res_hdr->addWidget(rt_lbl); res_hdr->addStretch(); res_hdr->addWidget(send_btn);
+        res_hdr->addWidget(makeSectionHeader("z-Domain Evaluation"));
+        res_hdr->addStretch();
+        res_hdr->addWidget(send_btn);
         res_l->addLayout(res_hdr);
 
         rl_banner = new QFrame();
-        rl_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        rl_banner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
         auto* bl = new QVBoxLayout(rl_banner);
-        bl->setContentsMargins(10, 5, 10, 5);
-        bl->setSpacing(2);
-        auto* btop = new QHBoxLayout();
-        banner_title = new QLabel("BIBO STABLE  •  ON z-LOCUS");
+        bl->setContentsMargins(10, 6, 10, 6);
+        bl->setSpacing(3);
+
+        auto* btop = new FlowLayout(nullptr, 0, 8, 2);
+        banner_title = new QLabel("BIBO STABLE • ON z-LOCUS");
         banner_right = new QLabel("max|z_p| = 0.7500");
-        btop->addWidget(banner_title); btop->addStretch(); btop->addWidget(banner_right);
+        btop->addWidget(banner_title);
+        btop->addWidget(banner_right);
+
         banner_sub = new QLabel("y[k] = ...");
         banner_sub->setWordWrap(true);
+        banner_sub->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
         bl->addLayout(btop);
         bl->addWidget(banner_sub);
         res_l->addWidget(rl_banner);
 
         auto* mgrid = new QGridLayout();
+        mgrid->setContentsMargins(0, 2, 0, 0);
+        mgrid->setHorizontalSpacing(8);
+        mgrid->setVerticalSpacing(6);
         auto makeM = [&](int r, int c, const QString& t, QLabel*& out) {
-            auto* b = makeCard();
-            b->setStyleSheet(QString("background-color: %1; border: 1px solid %2; border-radius: 3px; padding: 4px;").arg(Theme::BG_INPUT, Theme::BORDER_INPUT));
+            auto* b = new QFrame();
+            b->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; }")
+                             .arg(Theme::BG_PANEL_ALT, Theme::BORDER_PANEL));
             auto* vl = new QVBoxLayout(b);
-            vl->setContentsMargins(6, 3, 6, 3);
-            auto* tl = new QLabel(t); tl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border:none;").arg(Theme::TEXT_MUTED));
+            vl->setContentsMargins(6, 5, 6, 5);
+            vl->setSpacing(2);
+            auto* tl = new QLabel(t);
+            tl->setStyleSheet(QString("color: %1; font-size: 9px; font-weight: bold; border: none;").arg(Theme::TEXT_MUTED));
             tl->setWordWrap(true);
-            out = new QLabel("—"); out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(Theme::ACCENT_ZERO));
+            out = new QLabel("—");
+            out->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border: none;").arg(Theme::TEXT_PRIMARY));
             out->setWordWrap(true);
-            vl->addWidget(tl); vl->addWidget(out);
+            vl->addWidget(tl);
+            vl->addWidget(out);
             mgrid->addWidget(b, r, c);
         };
-        makeM(0, 0, "NET ANGLE ∠L(z)", val_angle);
-        makeM(0, 1, "MAG |L(z)| & dB", val_mag);
+        makeM(0, 0, "NET ANGLE ∠L(z)",      val_angle);
+        makeM(0, 1, "MAG |L(z)| & dB",      val_mag);
         makeM(1, 0, "RL GAIN K = 1/|L(z)|", val_gain);
         makeM(1, 1, "EQUIV DAMPING ζ / ωn", val_zeta);
+        mgrid->setColumnStretch(0, 1);
+        mgrid->setColumnStretch(1, 1);
         res_l->addLayout(mgrid);
         left_v->addWidget(res_card);
-        left_v->addStretch();
+        left_v->addStretch(1);
 
-        // Right z-Plane Canvas
-        auto* right_card = makeCard();
-        auto* right_l = new QVBoxLayout(right_card);
+        // Right z-Plane Canvas (Flush Header Strip + Full-Bleed Canvas)
+        auto* right_pane = new QWidget();
+        auto* right_l = new QVBoxLayout(right_pane);
+        right_l->setContentsMargins(0, 0, 0, 0);
+        right_l->setSpacing(0);
 
-        auto* plot_top_row = new QHBoxLayout();
-        plot_top_row->setContentsMargins(0, 0, 0, 0);
-        auto* pt = new QLabel("Complex z-Plane & Unit Circle");
-        pt->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 13px; border:none;").arg(Theme::TEXT_PRIMARY));
-        auto* fit_b = makeActionBtn("Fit View", Theme::TEXT_PRIMARY, Theme::BG_PANEL);
-        fit_b->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-        plot_top_row->addWidget(pt);
-        plot_top_row->addStretch();
-        plot_top_row->addWidget(fit_b);
-        right_l->addLayout(plot_top_row);
+        auto* plot_hdr_bar = new PlotHeaderBar("COMPLEX z-PLANE & UNIT CIRCLE");
+        auto* toggle_panel_btn = plot_hdr_bar->toggle_btn;
+        auto* fit_b            = plot_hdr_bar->fit_btn;
 
-        chk_ghost_rl  = new QCheckBox("Ghost RL");          chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::TEXT_MUTED));
-        auto* chk_uc  = new QCheckBox("Unit Circle |z|=1"); chk_uc->setChecked(true);  chk_uc->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_ASYMP));
-        auto* chk_zg  = new QCheckBox("ζ/ωn Grid");         chk_zg->setChecked(true);  chk_zg->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_PID));
-        auto* chk_rl  = new QCheckBox("Root Locus");        chk_rl->setChecked(true);  chk_rl->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_LOCUS));
-        auto* chk_dep = new QCheckBox("Dep/Arr ∠");         chk_dep->setChecked(true); chk_dep->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_IMAG));
-        chk_tp_show   = new QCheckBox("Test Point");        chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet(QString("color: %1; font-weight: bold;").arg(Theme::ACCENT_ARROW));
+        chk_ghost_rl  = new QCheckBox("Ghost RL");          chk_ghost_rl->setChecked(false); chk_ghost_rl->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::TEXT_SECONDARY));
+        auto* chk_uc  = new QCheckBox("Unit Circle |z|=1"); chk_uc->setChecked(true);  chk_uc->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_ASYMP));
+        auto* chk_zg  = new QCheckBox("ζ/ωn Grid");         chk_zg->setChecked(true);  chk_zg->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_PID));
+        auto* chk_rl  = new QCheckBox("Root Locus");        chk_rl->setChecked(true);  chk_rl->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_LOCUS));
+        auto* chk_dep = new QCheckBox("Dep/Arr ∠");         chk_dep->setChecked(true); chk_dep->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_IMAG));
+        chk_tp_show   = new QCheckBox("Test Point");        chk_tp_show->setChecked(true); chk_tp_show->setStyleSheet(PlotHeaderBar::checkboxStyle(Theme::ACCENT_ARROW));
 
-        auto* chk_flow = new FlowLayout(nullptr, 0, 10, 4);
-        chk_flow->addWidget(chk_ghost_rl);
-        chk_flow->addWidget(chk_uc);
-        chk_flow->addWidget(chk_zg);
-        chk_flow->addWidget(chk_rl);
-        chk_flow->addWidget(chk_dep);
-        chk_flow->addWidget(chk_tp_show);
-        right_l->addLayout(chk_flow);
+        for (QCheckBox* w : {chk_ghost_rl, chk_uc, chk_zg, chk_rl, chk_dep, chk_tp_show}) {
+            plot_hdr_bar->addControl(w);
+        }
+        right_l->addWidget(plot_hdr_bar);
 
         canvas = new ComplexPlaneCanvas(true);
         attachSvgExportMenu(canvas, "z_plane_root_locus.svg");
         attachCanvasZoomShortcuts(this, canvas);
         right_l->addWidget(canvas, 1);
 
-        configureMainSplitter(splitter, wrapInLeftScroll(left_w, 365), right_card);
+        auto* left_scroll = wrapInLeftScroll(left_w, 300);
+        configureMainSplitter(splitter, left_scroll, right_pane);
+        auto toggleInspector = [left_scroll, toggle_panel_btn]() {
+            bool show = !left_scroll->isVisible();
+            left_scroll->setVisible(show);
+            toggle_panel_btn->setText(show ? "«" : "»");
+        };
+        connect(toggle_panel_btn, &QPushButton::clicked, this, toggleInspector);
+        auto* sc_panel = new QShortcut(QKeySequence(QKeyCombination(Qt::ControlModifier, Qt::Key_B)), this);
+        connect(sc_panel, &QShortcut::activated, this, toggleInspector);
 
         // Connections
         connect(solve_btn, &QPushButton::clicked, this, &ZPlaneFilterTab::applyPolyNumDen);
@@ -331,13 +381,10 @@ public:
         connect(chk_zg,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_zgrid = v; canvas->update(); });
         connect(chk_rl,  &QCheckBox::toggled, this, [this](bool v) { canvas->show_locus = v; canvas->update(); });
         connect(chk_dep, &QCheckBox::toggled, this, [this](bool v) { canvas->show_dep_arr_angles = v; canvas->update(); });
-        connect(chk_tp_show, &QCheckBox::toggled, this, [this](bool v) {
+        connect(chk_tp_show, &QCheckBox::toggled, this, [this, tp_card, res_card](bool v) {
             canvas->show_test_point = v;
-            tp_v1_edit->setEnabled(v);
-            tp_v2_edit->setEnabled(v);
-            tol_edit->setEnabled(v);
-            cart_radio->setEnabled(v);
-            polar_radio->setEnabled(v);
+            tp_card->setEnabled(v);
+            res_card->setEnabled(v);
             canvas->update();
         });
         connect(fit_b, &QPushButton::clicked, this, [this]() { canvas->resetView(); });
@@ -409,14 +456,13 @@ public:
             }
 
             if (model->z_zeros.size() > model->z_poles.size()) {
-                poly_status_lbl->setStyleSheet("color: #f59e0b; font-size: 10px; font-weight: bold; border:none;");
+                poly_status_lbl->setVisible(true);
+                poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_WARN_FG));
                 poly_status_lbl->setText(QString("Improper / Non-Causal H(z): deg(Num)=%1 > deg(Den)=%2")
                     .arg(model->z_zeros.size()).arg(model->z_poles.size()));
             } else {
-                poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border:none;").arg(Theme::TEXT_MUTED));
-                poly_status_lbl->setText(QString("Solved %1 z-Poles & %2 z-Zeros (Kd = %3)")
-                    .arg(model->z_poles.size()).arg(model->z_zeros.size())
-                    .arg(QString::fromStdString(PRECISION.fmt(model->filter_gain))));
+                poly_status_lbl->clear();
+                poly_status_lbl->setVisible(false);
             }
 
             poles_card->setValues(model->z_poles);
@@ -424,6 +470,8 @@ public:
             if (fb_bar) fb_bar->syncToModelZ(model);
             evaluateCurrent(true);
         } catch (const std::exception& e) {
+            poly_status_lbl->setVisible(true);
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_ERR_FG));
             poly_status_lbl->setText(QString("Polynomial error: %1").arg(e.what()));
         }
     }
@@ -463,9 +511,18 @@ public:
 
         auto loop_z_poles = model->effectiveLoopPolesZ();
         auto loop_z_zeros = model->effectiveLoopZerosZ();
-        // Keep plant*feedback gain as base factor so RL Gain K equals the controller multiplier Kc!
         double base_z_gain = model->uncompensatedLoopGainZ();
         if (std::abs(base_z_gain) < 1e-15) base_z_gain = 1.0;
+
+        if (model->z_zeros.size() > model->z_poles.size()) {
+            poly_status_lbl->setVisible(true);
+            poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; font-weight: bold; border: none;").arg(Theme::BANNER_WARN_FG));
+            poly_status_lbl->setText(QString("Improper / Non-Causal H(z): deg(Num)=%1 > deg(Den)=%2")
+                .arg(model->z_zeros.size()).arg(model->z_poles.size()));
+        } else if (!poly_status_lbl->text().startsWith("Polynomial error:")) {
+            poly_status_lbl->clear();
+            poly_status_lbl->setVisible(false);
+        }
 
         tf_math_w->setLatex(QString::fromStdString(fb_bar->formatActiveLatexZ(model, true)));
 
@@ -501,20 +558,15 @@ public:
         }
 
         bool all_ok = bibo_ok && on_rl;
-        QString bg = all_ok ? Theme::BANNER_OK_BG : (bibo_ok ? Theme::BANNER_WARN_BG : Theme::BANNER_ERR_BG);
         QString bd = all_ok ? Theme::BANNER_OK_BD : (bibo_ok ? Theme::BANNER_WARN_BD : Theme::BANNER_ERR_BD);
         QString fg = all_ok ? Theme::BANNER_OK_FG : (bibo_ok ? Theme::BANNER_WARN_FG : Theme::BANNER_ERR_FG);
-        QString sub_fg = all_ok ? "#a7f3d0" : "#fde68a";
-        QString val_col = on_rl ? Theme::ACCENT_ZERO : Theme::ACCENT_OPEN;
 
-        rl_banner->setStyleSheet(QString("QFrame { background-color: %1; border: 1px solid %2; border-radius: 4px; }").arg(bg, bd));
+        rl_banner->setStyleSheet(QString(
+            "QFrame { background-color: %1; border: none; border-left: 3px solid %2; border-radius: 0px; }"
+        ).arg(Theme::BG_PANEL_ALT, bd));
         banner_title->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(fg));
-        banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
-        banner_sub->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(sub_fg));
-
-        for (auto* vl : {val_angle, val_mag, val_gain}) {
-            vl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 11px; font-weight: bold; border:none;").arg(val_col));
-        }
+        banner_right->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
+        banner_sub->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; border: none;").arg(Theme::TEXT_SECONDARY));
 
         QString rl_tag = on_rl ? "ON z-LOCUS" : QString("OFF z-LOCUS (Δθ=%1°)").arg(QString::fromStdString(PRECISION.fmt(def, true)));
         banner_title->setText(QString("%1  •  %2").arg(bibo_tag, rl_tag));
