@@ -1,6 +1,5 @@
 #pragma once
 #include "CoreAndWidgets.h"
-#include "ScientificCalculatorTab.h"
 #include <QTimer>
 
 // =============================================================================

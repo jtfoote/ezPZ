@@ -1,5 +1,6 @@
 #pragma once
-#include "FrequencyResponseTab.h"
+#include "CoreAndWidgets.h"
+#include "BlockDiagramCanvas.h"
 
 
 // =============================================================================

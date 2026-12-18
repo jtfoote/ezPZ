@@ -1,5 +1,5 @@
 #pragma once
-#include "ScientificCalculatorTab.h"
+#include "CoreAndWidgets.h"
 
 
 // =============================================================================

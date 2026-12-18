@@ -49,6 +49,19 @@ target_link_libraries(ezpz PRIVATE
     Eigen3::Eigen
 )
 
+target_precompile_headers(ezpz PRIVATE
+    <vector>
+    <string>
+    <complex>
+    <map>
+    <cmath>
+    <algorithm>
+    <functional>
+    <QtWidgets>
+    <QSvgRenderer>
+    <Eigen/Dense>
+)
+
 target_compile_definitions(ezpz PRIVATE EZPZ_VERSION="${PROJECT_VERSION}")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")

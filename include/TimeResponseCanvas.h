@@ -1,5 +1,5 @@
 #pragma once
-#include "ComplexPlaneCanvas.h"
+#include "CoreAndWidgets.h"
 #include <QToolTip>
 
 // =============================================================================

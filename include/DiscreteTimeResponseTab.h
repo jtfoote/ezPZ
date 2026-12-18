@@ -1,6 +1,6 @@
 #pragma once
-#include "ZPlaneFilterTab.h"
-
+#include "TimeResponseCanvas.h"
+#include "DesignParametersDialog.h"
 
 // =============================================================================
 // Tab 4: Discrete Time Response & Unified Digital Controller Simulator View

@@ -1,5 +1,5 @@
 #pragma once
-#include "DiscreteTimeResponseTab.h"
+#include "CoreAndWidgets.h"
 
 // =============================================================================
 // Engine 4 & Tab 5: Desmos-Style Scientific Calculator (With LaTeX Formula Sidebar)

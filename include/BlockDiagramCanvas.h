@@ -1,5 +1,5 @@
 #pragma once
-#include "FormulaCheatSheetTab.h"
+#include "CoreAndWidgets.h"
 #include <queue>
 #include <set>
 

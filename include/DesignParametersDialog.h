@@ -1,86 +1,8 @@
 #pragma once
-#include "TimeResponseCanvas.h"
+#include "CoreAndWidgets.h"
 #include <QDialog>
 #include <QStackedWidget>
 #include <QButtonGroup>
-
-// =============================================================================
-// Nise Ch. 10 & Ch. 11 Frequency-Response <-> 2nd-Order Transient Helpers
-// =============================================================================
-inline double nisePmFromZeta(double zeta) {
-    if (zeta <= 0.0) return 0.0;
-    double z2 = zeta * zeta;
-    double denom = std::sqrt(std::max(1e-15, -2.0 * z2 + std::sqrt(1.0 + 4.0 * z2 * z2)));
-    return std::atan2(2.0 * zeta, denom) * (180.0 / PI);
-}
-
-inline double niseZetaFromPm(double pm_deg) {
-    if (pm_deg <= 0.0) return 0.0;
-    if (pm_deg >= 89.999) return 50.0;
-    double rad = pm_deg * (PI / 180.0);
-    return 0.5 * std::sin(rad) / std::sqrt(std::max(1e-12, std::cos(rad)));
-}
-
-inline double niseBwFactorFromZeta(double zeta) {
-    double z = std::max(0.0, zeta);
-    double z2 = z * z;
-    double inner = (1.0 - 2.0 * z2) + std::sqrt(std::max(0.0, 4.0 * z2 * z2 - 4.0 * z2 + 2.0));
-    return std::sqrt(std::max(1e-12, inner));
-}
-
-inline double niseBwFromZetaWn(double zeta, double wn) {
-    return std::max(0.0, wn) * niseBwFactorFromZeta(zeta);
-}
-
-inline double niseWnFromBwZeta(double w_bw, double zeta) {
-    return std::max(0.0, w_bw) / std::max(1e-12, niseBwFactorFromZeta(zeta));
-}
-
-inline double niseTsFromBwZeta(double w_bw, double zeta) {
-    if (w_bw <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
-    return 4.0 / (zeta * niseWnFromBwZeta(w_bw, zeta));
-}
-
-inline double niseTpFromBwZeta(double w_bw, double zeta) {
-    if (w_bw <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
-    double wn = niseWnFromBwZeta(w_bw, std::max(0.0, zeta));
-    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
-}
-
-// Open-loop 0 dB gain crossover ω_gc <-> ω_n (for printed open-loop Bode plots like Q5c)
-inline double niseWgcFactorFromZeta(double zeta) {
-    double z = std::max(0.0, zeta);
-    double z2 = z * z;
-    double inner = std::sqrt(1.0 + 4.0 * z2 * z2) - 2.0 * z2;
-    return std::sqrt(std::max(1e-12, inner));
-}
-
-inline double niseWnFromWgcZeta(double w_gc, double zeta) {
-    return std::max(0.0, w_gc) / std::max(1e-12, niseWgcFactorFromZeta(zeta));
-}
-
-inline double niseTsFromWgcZeta(double w_gc, double zeta) {
-    if (w_gc <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
-    return 4.0 / (zeta * niseWnFromWgcZeta(w_gc, zeta));
-}
-
-inline double niseTpFromWgcZeta(double w_gc, double zeta) {
-    if (w_gc <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
-    double wn = niseWnFromWgcZeta(w_gc, std::max(0.0, zeta));
-    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
-}
-
-inline double nisePmFromOs(double os_pct) {
-    return nisePmFromZeta(niseZetaFromOs(os_pct));
-}
-
-inline double niseOsFromPm(double pm_deg) {
-    return niseOsFromZeta(niseZetaFromPm(pm_deg));
-}
-
-inline double niseKFromGmShift(double k_cur, double gm_cur_db, double gm_req_db) {
-    return k_cur * std::pow(10.0, (gm_cur_db - gm_req_db) / 20.0);
-}
 
 // =============================================================================
 // Polynomial Formatting Helper for Symbolic & Numerical Closed-Loop T(s)
@@ -1883,6 +1805,8 @@ struct RootLocusCompensatorResult {
     double z_c = 2.0; // Compensator zero at s = -z_c (so z_c > 0 is LHP)
     double p_c = 5.0; // Compensator pole at s = -p_c (so p_c > 0 is LHP)
     double k_c = 1.0; // Required loop gain at s_target
+    std::vector<Complex> comp_zeros;
+    std::vector<Complex> comp_poles;
     std::string gc_latex;
     std::string steps_latex;
     std::string summary_text;
@@ -2004,7 +1928,7 @@ public:
             "color: %1; font-size: 11px; font-weight: bold; letter-spacing: 0.8px; border: none; padding-right: 14px;"
         ).arg(Theme::TEXT_MUTED));
 
-        tab_btn_fb    = new QPushButton("Feedback H(s) & T(s)");
+        tab_btn_fb    = new QPushButton("Feedback H(s) && T(s)");
         tab_btn_synth = new QPushButton("Keep / Change Solver");
         tab_btn_comp  = new QPushButton("Lead / Lag Compensator");
         tab_btn_id    = new QPushButton("Identify from Plot");
@@ -2076,8 +2000,11 @@ public:
             return l;
         };
         const QString combo_ss = QString(
-            "background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 2px 5px; font-weight: bold; font-size: 10px;"
-        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT);
+            "QComboBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 3px 8px; font-weight: bold; font-size: 11px; }"
+            "QComboBox:disabled { background-color: %4; color: %5; border-color: %6; }"
+            "QComboBox::drop-down:disabled { border: none; }"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT,
+              Theme::BG_WINDOW, Theme::TEXT_MUTED, Theme::BORDER_PANEL);
 
         // LEFT PANE: Experimental Step-Response System Identification
         auto* step_card = makeCard();
@@ -2384,11 +2311,13 @@ private:
         t_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
         comp_type_combo = new QComboBox();
         comp_type_combo->addItems({
-            "Lead Compensator   Gc(s) = Kc (s + zc) / (s + pc)   [Single Stage, Δθ > 0°]",
-            "2-Stage Double Lead   Gc(s) = Kc ((s + zc) / (s + pc))²   [Large Δθ > 65°]",
-            "Ideal PD Compensator   Gc(s) = Kc (s + zc)   [Single Zero]",
-            "Lag Compensator   Gc(s) = Kc (s + z_lag) / (s + p_lag)   [Boost Error Constant]",
-            "Ideal PI Compensator   Gc(s) = Kc (s + zc) / s   [Pole at Origin s = 0]"
+            "Lead Compensator [Single Stage, Δθ > 0°]",
+            "2-Stage Double Lead [Large Δθ > 65°]",
+            "Ideal PD Compensator [Single Zero]",
+            "Lag Compensator [Boost Error Constant]",
+            "Ideal PI Compensator [Pole at Origin s = 0]",
+            "Lead-Lag Compensator",
+            "Ideal PID Compensator"
         });
         comp_type_combo->setStyleSheet(combo_ss);
 
@@ -2486,26 +2415,27 @@ private:
         vl->addWidget(act_bar);
 
         // Connections
-        connect(comp_type_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-            if (idx == 0 || idx == 1) {
-                comp_method_combo->setEnabled(idx == 0);
-                int m_idx = (idx == 0) ? comp_method_combo->currentIndex() : 0;
+        connect(comp_type_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, m_lbl](int idx) {
+            bool has_methods = (idx == 0 || idx == 5);
+            m_lbl->setVisible(has_methods);
+            comp_method_combo->setVisible(has_methods);
+            comp_method_combo->setEnabled(has_methods);
+
+            if (idx == 0) { // Single Lead
+                int m_idx = comp_method_combo->currentIndex();
                 comp_param_lbl->setText("Custom Zero zc (s = -zc):");
-                comp_param_lbl->setVisible(idx == 0 && m_idx == 2);
-                comp_param_edit->setVisible(idx == 0 && m_idx == 2);
-            } else if (idx == 2) {
-                comp_method_combo->setEnabled(false);
+                comp_param_lbl->setVisible(m_idx == 2);
+                comp_param_edit->setVisible(m_idx == 2);
+            } else if (idx == 1 || idx == 2) { // 2-Stage Lead or Ideal PD
                 comp_param_lbl->setVisible(false);
                 comp_param_edit->setVisible(false);
-            } else if (idx == 3) {
-                comp_method_combo->setEnabled(false);
+            } else if (idx == 3 || idx == 5) { // Lag or Lead-Lag
                 comp_param_lbl->setText("Error Boost Ratio β = z_lag/p_lag (>1):");
                 comp_param_edit->setText("5.0");
                 comp_param_lbl->setVisible(true);
                 comp_param_edit->setVisible(true);
-            } else {
-                comp_method_combo->setEnabled(false);
-                comp_param_lbl->setText("PI Zero Location zc (s = -zc):");
+            } else { // Ideal PI (4) or Ideal PID (6)
+                comp_param_lbl->setText("PI Zero Location z_PI (s = -z_PI):");
                 comp_param_edit->setText("0.2");
                 comp_param_lbl->setVisible(true);
                 comp_param_edit->setVisible(true);
@@ -2595,16 +2525,16 @@ private:
         double psi_rad = std::atan2(wd, sig);
         double psi_deg = psi_rad * 180.0 / PI;
 
-        if (res.valid && (type_idx == 0 || type_idx == 1 || type_idx == 2)) {
+        if (res.valid && (type_idx == 0 || type_idx == 1 || type_idx == 2 || type_idx == 5 || type_idx == 6)) {
             if (wd < 1e-4) {
                 res.valid = false;
-                err_reason = "Lead / PD synthesis requires a complex target pole (Imag ω_d > 0).";
-            } else if (def_deg <= 0.25) {
+                err_reason = "Lead / PD / PID synthesis requires a complex target pole (Imag ω_d > 0).";
+            } else if (type_idx != 6 && def_deg <= 0.25) {
                 res.valid = false;
                 err_reason = (std::abs(def_deg) <= 0.25)
                     ? "Target s_d already lies on the uncompensated Root Locus (Δθ ≈ 0°) — pure gain K suffices."
                     : "Negative Angle Deficiency (Δθ = " + PRECISION.fmt(def_deg, true) +
-                      "° < 0°): phase lag is required here, not phase lead.";
+                    "° < 0°): phase lag is required here, not phase lead.";
             }
         }
 
@@ -2749,11 +2679,11 @@ private:
                 res.p_c = res.z_c / beta;
                 double lag_ang = (std::atan2(wd, sig + res.z_c) - std::atan2(wd, sig + res.p_c)) * 180.0 / PI;
                 res.steps_latex =
-                    "\\beta = \\frac{z_{\\mathrm{lag}}}{p_{\\mathrm{lag}}} = " + PRECISION.fmt(beta) + ", \\quad "
+                    "β = \\frac{z_{\\mathrm{lag}}}{p_{\\mathrm{lag}}} = " + PRECISION.fmt(beta) + ", \\quad "
                     "z_{\\mathrm{lag}} = 0.1|\\sigma_d| = " + PRECISION.fmt(res.z_c) + " ⟹ "
-                    "p_{\\mathrm{lag}} = \\frac{z_{\\mathrm{lag}}}{\\beta} = " + PRECISION.fmt(res.p_c) + " \\quad "
+                    "p_{\\mathrm{lag}} = \\frac{z_{\\mathrm{lag}}}{β} = " + PRECISION.fmt(res.p_c) + " \\quad "
                     "(\\Delta\\theta_{\\mathrm{lag}} = " + PRECISION.fmt(lag_ang) + "^\\circ)";
-            } else {
+            } else if (type_idx == 4) {
                 res.comp_type = "PI";
                 res.stages = 1;
                 res.method_name = "Integrator at s = 0 + Nearby Zero s = -z_c";
@@ -2765,6 +2695,90 @@ private:
                 res.steps_latex =
                     "p_c = 0, \\quad z_c = " + PRECISION.fmt(res.z_c) + " \\quad "
                     "(\\Delta\\theta_{\\mathrm{PI}} = " + PRECISION.fmt(pi_ang) + "^\\circ \\; \\mathrm{at} \\; s_d)";
+            } else if (type_idx == 5) {
+                // LEAD-LAG COMPENSATOR
+                res.comp_type = "LeadLag";
+                res.stages = 1;
+                double beta = std::max(1.05, param_v);
+                double z_lag = std::max(0.02, std::abs(sig) * 0.10);
+                double p_lag = z_lag / beta;
+                double lag_ang_deg = (std::atan2(wd, sig + z_lag) - std::atan2(wd, sig + p_lag)) * 180.0 / PI;
+
+                // Compensate for the small phase lag of the lag dipole in the lead stage
+                double phi_deg = def_deg - lag_ang_deg;
+                double phi_rad = phi_deg * PI / 180.0;
+                double z_lead = 0.0, p_lead = 0.0;
+
+                if (meth_idx == 1) {
+                    res.method_name = "Pole-Cancellation Lead + Origin Lag";
+                    double p_cancel = -1.0;
+                    for (const auto& p : model->poles) {
+                        if (std::abs(p.imag()) < 1e-5 && p.real() < -1e-4) {
+                            if (p_cancel < 0.0 || std::abs(p.real()) < p_cancel) p_cancel = -p.real();
+                        }
+                    }
+                    if (p_cancel < 0.0) {
+                        res.valid = false;
+                        err_reason = "Pole-Cancellation unavailable: Plant G(s) has no negative real poles to cancel.";
+                    } else {
+                        z_lead = p_cancel;
+                        double theta_z = std::atan2(wd, sig + z_lead);
+                        if (phi_deg >= theta_z * 180.0 / PI - 0.5) {
+                            res.valid = false;
+                            err_reason = "Infeasible Pole-Cancellation for Lead-Lag: use Angle Bisector instead.";
+                        } else {
+                            p_lead = -sig + wd / std::tan(theta_z - phi_rad);
+                        }
+                    }
+                } else {
+                    res.method_name = "Angle Bisector Lead + Origin Lag";
+                    if (phi_deg >= psi_deg - 0.5) {
+                        res.valid = false;
+                        err_reason = "Infeasible 1-Stage Lead-Lag: required lead phase " + PRECISION.fmt(phi_deg) +
+                                    "° ≥ ψ = " + PRECISION.fmt(psi_deg) + "°.";
+                    } else {
+                        double theta_p = 0.5 * (psi_rad - phi_rad);
+                        double theta_z = 0.5 * (psi_rad + phi_rad);
+                        z_lead = -sig + wd / std::tan(theta_z);
+                        p_lead = -sig + wd / std::tan(theta_p);
+                    }
+                }
+
+                if (res.valid) {
+                    res.comp_zeros = {Complex(-z_lead, 0.0), Complex(-z_lag, 0.0)};
+                    res.comp_poles = {Complex(-p_lead, 0.0), Complex(-p_lag, 0.0)};
+                    res.z_c = z_lead; res.p_c = p_lead;
+                    res.steps_latex =
+                        "\\mathrm{Lead:}\\; z_1=" + PRECISION.fmt(z_lead) + ",\\; p_1=" + PRECISION.fmt(p_lead) +
+                        " \\quad | \\quad \\mathrm{Lag}\\; (β=" + PRECISION.fmt(beta) + "):\\; z_2=" +
+                        PRECISION.fmt(z_lag) + ",\\; p_2=" + PRECISION.fmt(p_lag);
+                }
+            } else {
+                // IDEAL PID COMPENSATOR
+                res.comp_type = "PID";
+                res.stages = 1;
+                res.method_name = "PI Pole at Origin + Exact PD Zero Placement";
+                double z_pi = std::max(0.01, param_v);
+                double pi_ang_deg = (std::atan2(wd, sig + z_pi) - std::atan2(wd, sig)) * 180.0 / PI;
+                double phi_pd_deg = def_deg - pi_ang_deg;
+                while (phi_pd_deg <= -180.0) phi_pd_deg += 360.0;
+                while (phi_pd_deg >   180.0) phi_pd_deg -= 360.0;
+
+                if (phi_pd_deg <= 0.25 || phi_pd_deg >= psi_deg - 0.2) {
+                    res.valid = false;
+                    err_reason = "Infeasible LHP PID zero: required PD angle " + PRECISION.fmt(phi_pd_deg) +
+                                "° must lie in (0°, ψ = " + PRECISION.fmt(psi_deg) + "°).";
+                } else {
+                    double z_pd = -sig + wd / std::tan(phi_pd_deg * PI / 180.0);
+                    res.comp_zeros = {Complex(-z_pd, 0.0), Complex(-z_pi, 0.0)};
+                    res.comp_poles = {Complex(0.0, 0.0)};
+                    res.z_c = z_pd; res.p_c = 0.0;
+                    res.steps_latex =
+                        "z_{\\mathrm{PI}} = " + PRECISION.fmt(z_pi) + "\\;(\\Delta\\theta_{\\mathrm{PI}}=" +
+                        PRECISION.fmt(pi_ang_deg, true) + "^\\circ) \\;\\Rightarrow\\; "
+                        "\\theta_{\\mathrm{PD}} = " + PRECISION.fmt(phi_pd_deg) + "^\\circ \\;\\Rightarrow\\; "
+                        "z_{\\mathrm{PD}} = " + PRECISION.fmt(z_pd);
+                }
             }
         }
 
@@ -2784,17 +2798,35 @@ private:
             return;
         }
 
+        if (res.comp_zeros.empty() && res.comp_poles.empty()) {
+            for (int s = 0; s < res.stages; ++s) {
+                if (res.has_zero) res.comp_zeros.push_back(Complex(-res.z_c, 0.0));
+                if (res.has_pole) res.comp_poles.push_back(Complex(-res.p_c, 0.0));
+            }
+        }
+
         std::vector<Complex> comp_poles = loop_poles;
         std::vector<Complex> comp_zeros = loop_zeros;
-        for (int s = 0; s < res.stages; ++s) {
-            if (res.has_zero) comp_zeros.push_back(Complex(-res.z_c, 0.0));
-            if (res.has_pole) comp_poles.push_back(Complex(-res.p_c, 0.0));
-        }
+        comp_zeros.insert(comp_zeros.end(), res.comp_zeros.begin(), res.comp_zeros.end());
+        comp_poles.insert(comp_poles.end(), res.comp_poles.begin(), res.comp_poles.end());
 
         auto ev_comp = evaluateTransferFunction(comp_poles, comp_zeros, sd, loop_gain);
         res.k_c = std::isfinite(ev_comp.rl_gain_k) ? ev_comp.rl_gain_k : 1.0;
 
-        if (res.comp_type == "PD") {
+        if (res.comp_type == "LeadLag") {
+            double z1 = -res.comp_zeros[0].real(), z2 = -res.comp_zeros[1].real();
+            double p1 = -res.comp_poles[0].real(), p2 = -res.comp_poles[1].real();
+            res.gc_latex = "G_c(s) = K_c \\frac{(s + " + PRECISION.fmt(z1) + ")(s + " + PRECISION.fmt(z2) +
+                           ")}{(s + " + PRECISION.fmt(p1) + ")(s + " + PRECISION.fmt(p2) + ")}, \\quad K_c = " + PRECISION.fmt(res.k_c);
+        } else if (res.comp_type == "PID") {
+            double z_pd = -res.comp_zeros[0].real(), z_pi = -res.comp_zeros[1].real();
+            double kd_eq = res.k_c;
+            double kp_eq = res.k_c * (z_pd + z_pi);
+            double ki_eq = res.k_c * z_pd * z_pi;
+            res.gc_latex = "G_c(s) = K_c \\frac{(s + " + PRECISION.fmt(z_pd) + ")(s + " + PRECISION.fmt(z_pi) +
+                           ")}{s} \\quad (K_p=" + PRECISION.fmt(kp_eq) + ",\\; K_i=" + PRECISION.fmt(ki_eq) +
+                           ",\\; K_d=" + PRECISION.fmt(kd_eq) + ")";
+        } else if (res.comp_type == "PD") {
             res.gc_latex = "G_c(s) = K_c (s + " + PRECISION.fmt(res.z_c) + "), \\quad K_c = " + PRECISION.fmt(res.k_c);
         } else if (res.comp_type == "PI") {
             res.gc_latex = "G_c(s) = K_c \\frac{s + " + PRECISION.fmt(res.z_c) + "}{s}, \\quad K_c = " + PRECISION.fmt(res.k_c);
@@ -3200,7 +3232,7 @@ private:
         kmax_lbl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_MUTED));
         max_k_edit = makeDarkEntry(QString::number(model->max_k_slider, 'g', 5), 65);
 
-        auto* design_btn = makeActionBtn("Design & Apply Controller", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        auto* design_btn = makeActionBtn("Design && Apply Controller", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
 
         pr_bot->addWidget(show_all_calcs_chk);
         pr_bot->addStretch();
@@ -3218,6 +3250,7 @@ private:
         auto* tbl_w = new QWidget();
         tbl_w->setStyleSheet(QString("background-color: %1;").arg(Theme::BG_PANEL));
         auto* grid = new QGridLayout(tbl_w);
+        grid->setAlignment(Qt::AlignTop);
         grid->setContentsMargins(14, 10, 14, 10);
         grid->setVerticalSpacing(4);
         grid->setHorizontalSpacing(10);
@@ -3227,6 +3260,7 @@ private:
         };
         for (int c = 0; c < static_cast<int>(headers.size()); ++c) {
             auto* hl = new QLabel(headers[c]);
+            hl->setFixedHeight(20);
             hl->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 10px; letter-spacing: 0.5px; border: none;").arg(Theme::TEXT_MUTED));
             grid->addWidget(hl, 0, c);
         }

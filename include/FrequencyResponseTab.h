@@ -1,5 +1,6 @@
 #pragma once
 #include "BodeNyquistCanvas.h"
+#include "DesignParametersDialog.h"
 
 
 class FrequencyResponseTab : public QWidget {

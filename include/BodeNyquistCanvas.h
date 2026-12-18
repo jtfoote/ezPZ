@@ -1,5 +1,5 @@
 #pragma once
-#include "BlockDiagramStudioTab.h"
+#include "CoreAndWidgets.h"
 
 
 // =============================================================================

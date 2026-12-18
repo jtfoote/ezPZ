@@ -1,5 +1,6 @@
 #pragma once
-#include "PIDTimeResponseTab.h"
+#include "ComplexPlaneCanvas.h"
+#include "DesignParametersDialog.h"
 
 // =============================================================================
 // Tab 3: z-Plane & Digital Filter Root Locus View (With Unified Controller C(z))

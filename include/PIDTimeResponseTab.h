@@ -1,5 +1,6 @@
 #pragma once
-#include "RootLocusTab.h"
+#include "TimeResponseCanvas.h"
+#include "DesignParametersDialog.h"
 
 // =============================================================================
 // Tab 2: Time Response & Unified Controller Simulator View

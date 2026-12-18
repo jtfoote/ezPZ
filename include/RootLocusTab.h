@@ -1,4 +1,5 @@
 #pragma once
+#include "ComplexPlaneCanvas.h"
 #include "DesignParametersDialog.h"
 #include <QPointer>
 
@@ -661,10 +662,8 @@ public:
                     model->comp_enabled_s = true;
                     model->c_zeros.clear();
                     model->c_poles.clear();
-                    for (int s = 0; s < std::max(1, comp.stages); ++s) {
-                        if (comp.has_zero) model->c_zeros.push_back(Complex(-comp.z_c, 0.0));
-                        if (comp.has_pole) model->c_poles.push_back(Complex(-comp.p_c, 0.0));
-                    }
+                    model->c_zeros = comp.comp_zeros;
+                    model->c_poles = comp.comp_poles;
                     model->c_gain = comp.k_c;
                     model->c_num_str = formatPolynomialFromRoots(model->c_zeros, "s");
                     model->c_den_str = formatPolynomialFromRoots(model->c_poles, "s");

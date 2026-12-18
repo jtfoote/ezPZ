@@ -4441,3 +4441,81 @@ inline PoleSweepEquivSystem buildPoleSweepSystem(
     out.eq_poles = solvePolynomialRoots(polyTrim(d_eq_poly));
     return out;
 }
+
+// =============================================================================
+// Nise Ch. 10 & Ch. 11 Frequency-Response <-> 2nd-Order Transient Helpers
+// =============================================================================
+inline double nisePmFromZeta(double zeta) {
+    if (zeta <= 0.0) return 0.0;
+    double z2 = zeta * zeta;
+    double denom = std::sqrt(std::max(1e-15, -2.0 * z2 + std::sqrt(1.0 + 4.0 * z2 * z2)));
+    return std::atan2(2.0 * zeta, denom) * (180.0 / PI);
+}
+
+inline double niseZetaFromPm(double pm_deg) {
+    if (pm_deg <= 0.0) return 0.0;
+    if (pm_deg >= 89.999) return 50.0;
+    double rad = pm_deg * (PI / 180.0);
+    return 0.5 * std::sin(rad) / std::sqrt(std::max(1e-12, std::cos(rad)));
+}
+
+inline double niseBwFactorFromZeta(double zeta) {
+    double z = std::max(0.0, zeta);
+    double z2 = z * z;
+    double inner = (1.0 - 2.0 * z2) + std::sqrt(std::max(0.0, 4.0 * z2 * z2 - 4.0 * z2 + 2.0));
+    return std::sqrt(std::max(1e-12, inner));
+}
+
+inline double niseBwFromZetaWn(double zeta, double wn) {
+    return std::max(0.0, wn) * niseBwFactorFromZeta(zeta);
+}
+
+inline double niseWnFromBwZeta(double w_bw, double zeta) {
+    return std::max(0.0, w_bw) / std::max(1e-12, niseBwFactorFromZeta(zeta));
+}
+
+inline double niseTsFromBwZeta(double w_bw, double zeta) {
+    if (w_bw <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
+    return 4.0 / (zeta * niseWnFromBwZeta(w_bw, zeta));
+}
+
+inline double niseTpFromBwZeta(double w_bw, double zeta) {
+    if (w_bw <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
+    double wn = niseWnFromBwZeta(w_bw, std::max(0.0, zeta));
+    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
+}
+
+// Open-loop 0 dB gain crossover ω_gc <-> ω_n (for printed open-loop Bode plots like Q5c)
+inline double niseWgcFactorFromZeta(double zeta) {
+    double z = std::max(0.0, zeta);
+    double z2 = z * z;
+    double inner = std::sqrt(1.0 + 4.0 * z2 * z2) - 2.0 * z2;
+    return std::sqrt(std::max(1e-12, inner));
+}
+
+inline double niseWnFromWgcZeta(double w_gc, double zeta) {
+    return std::max(0.0, w_gc) / std::max(1e-12, niseWgcFactorFromZeta(zeta));
+}
+
+inline double niseTsFromWgcZeta(double w_gc, double zeta) {
+    if (w_gc <= 1e-12 || zeta <= 1e-12) return std::numeric_limits<double>::infinity();
+    return 4.0 / (zeta * niseWnFromWgcZeta(w_gc, zeta));
+}
+
+inline double niseTpFromWgcZeta(double w_gc, double zeta) {
+    if (w_gc <= 1e-12 || zeta >= 1.0) return std::numeric_limits<double>::infinity();
+    double wn = niseWnFromWgcZeta(w_gc, std::max(0.0, zeta));
+    return PI / (wn * std::sqrt(std::max(1e-12, 1.0 - zeta * zeta)));
+}
+
+inline double nisePmFromOs(double os_pct) {
+    return nisePmFromZeta(niseZetaFromOs(os_pct));
+}
+
+inline double niseOsFromPm(double pm_deg) {
+    return niseOsFromZeta(niseZetaFromPm(pm_deg));
+}
+
+inline double niseKFromGmShift(double k_cur, double gm_cur_db, double gm_req_db) {
+    return k_cur * std::pow(10.0, (gm_cur_db - gm_req_db) / 20.0);
+}

@@ -1,6 +1,15 @@
 #pragma once
+#include "BlockDiagramStudioTab.h"
+#include "DiscreteTimeResponseTab.h"
+#include "FormulaCheatSheetTab.h"
+#include "FrequencyResponseTab.h"
+#include "PIDTimeResponseTab.h"
+#include "RootLocusTab.h"
+#include "RouthHurwitzTab.h"
+#include "ScientificCalculatorTab.h"
 #include "AppSettingsDialog.h"
 #include "SignalPlotterTab.h"
+#include "ZPlaneFilterTab.h"
 #include <QSvgRenderer>
 #include <QPointer>
 

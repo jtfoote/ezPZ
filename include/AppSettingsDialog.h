@@ -1,5 +1,5 @@
 #pragma once
-#include "RouthHurwitzTab.h"
+#include "CoreAndWidgets.h"
 
 
 class AppSettingsDialog : public QDialog {
@@ -12,7 +12,8 @@ public:
 
     QComboBox* mode_combo;
     QSpinBox *sub1_spin, *ge1_spin;
-    QCheckBox *step_round_chk, *sync_chk, *omit_zeros_chk;
+    QWidget *sub1_wrap, *ge1_wrap;
+    QCheckBox *step_round_chk, *omit_zeros_chk;
     QLabel* preview_lbl;
 
     AppSettingsDialog(SharedSystemModel* m,
@@ -23,30 +24,97 @@ public:
         : QDialog(parent), model(m),
           onSettingsChanged(std::move(change_cb)),
           onResetDefaults(std::move(reset_cb)),
-          theme_cb(on_theme_change)
+          theme_cb(std::move(on_theme_change))
     {
-        setWindowTitle("Application Settings & Precision Preferences");
-        setMinimumWidth(480);
+        setWindowTitle("Settings");
+        setMinimumWidth(460);
         setStyleSheet(QString("QDialog { background-color: %1; }").arg(Theme::BG_WINDOW));
 
         auto* main_l = new QVBoxLayout(this);
-        main_l->setContentsMargins(16, 14, 16, 14);
-        main_l->setSpacing(10);
+        main_l->setContentsMargins(0, 0, 0, 0);
+        main_l->setSpacing(0);
 
-        // 1. Decimal Precision & Classroom Rounding Card
+        const QString combo_ss = QString(
+            "QComboBox {"
+            "  background-color: %1; color: %2; border: 1px solid %3;"
+            "  border-radius: 2px; padding: 4px 8px; font-weight: bold; font-size: 11px;"
+            "}"
+            "QComboBox:hover { border-color: %4; }"
+            "QComboBox::drop-down { border: none; width: 18px; }"
+            "QComboBox QAbstractItemView {"
+            "  background-color: %1; color: %2; selection-background-color: %4;"
+            "  selection-color: #ffffff; border: 1px solid %3; padding: 4px; outline: 0;"
+            "}"
+        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BORDER_FOCUS);
+
+        const QString chk_ss = QString(
+            "QCheckBox { color: %1; font-weight: bold; font-size: 11px; border: none; }"
+        ).arg(Theme::TEXT_PRIMARY);
+
+        auto makeStepper = [](int val, QSpinBox*& out_spin) {
+            auto* wrap = new QWidget();
+            wrap->setMinimumHeight(28);
+            auto* hl = new QHBoxLayout(wrap);
+            hl->setContentsMargins(0, 1, 0, 1);
+            hl->setSpacing(4);
+
+            out_spin = new QSpinBox();
+            out_spin->setRange(0, 8);
+            out_spin->setValue(val);
+            out_spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
+            out_spin->setAlignment(Qt::AlignCenter);
+            out_spin->setFixedHeight(26);
+            out_spin->setStyleSheet(QString(
+                "QSpinBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px 4px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
+                "QSpinBox:disabled { background-color: %4; color: %5; border-color: %6; }"
+            ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT,
+                  Theme::BG_PANEL, Theme::TEXT_MUTED, Theme::BORDER_PANEL));
+
+            auto makeStepBtn = [&](const QString& sym) {
+                auto* b = new QPushButton(sym);
+                b->setCursor(Qt::PointingHandCursor);
+                b->setFixedSize(26, 26);
+                b->setStyleSheet(QString(
+                    "QPushButton { background-color: %1; color: %2; border: 1px solid %3; border-radius: 2px; padding: 0px; font-family: Monospace; font-weight: bold; font-size: 12px; }"
+                    "QPushButton:hover { background-color: %4; color: %5; border-color: %6; }"
+                    "QPushButton:disabled { background-color: %7; color: %8; border-color: %9; }"
+                ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_SECONDARY, Theme::BORDER_INPUT,
+                      Theme::BG_KEY_NUM, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS,
+                      Theme::BG_PANEL, Theme::TEXT_MUTED, Theme::BORDER_PANEL));
+                return b;
+            };
+
+            auto* dec_btn = makeStepBtn("−");
+            auto* inc_btn = makeStepBtn("+");
+            connect(dec_btn, &QPushButton::clicked, out_spin, &QSpinBox::stepDown);
+            connect(inc_btn, &QPushButton::clicked, out_spin, &QSpinBox::stepUp);
+
+            hl->addWidget(dec_btn);
+            hl->addWidget(out_spin, 1);
+            hl->addWidget(inc_btn);
+            return wrap;
+        };
+
+        // 1. Numerical Formatting & Precision Section
         auto* prec_card = makeCard();
         auto* pl = new QVBoxLayout(prec_card);
-        pl->setContentsMargins(12, 10, 12, 10);
+        pl->setContentsMargins(16, 12, 16, 12);
         pl->setSpacing(8);
 
-        auto* pt = new QLabel("1. Numerical Formatting & Classroom Rounding Rule");
-        pt->setStyleSheet(QString("color: %1; font-size: 12px; font-weight: bold; border: none;").arg(Theme::ACCENT_ZERO));
-        pl->addWidget(pt);
+        pl->addWidget(makeSectionHeader("Numerical Formatting & Precision"));
 
         auto* pgrid = new QGridLayout();
-        auto* m_lbl = new QLabel("Rounding Mode:");
-        m_lbl->setStyleSheet("color: #94a3b8; font-weight: bold; font-size: 11px; border: none;");
+        pgrid->setHorizontalSpacing(10);
+        pgrid->setVerticalSpacing(6);
+
+        auto mkLbl = [](const QString& t) {
+            auto* l = new QLabel(t);
+            l->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
+            return l;
+        };
+
         mode_combo = new QComboBox();
+        mode_combo->setCursor(Qt::PointingHandCursor);
         mode_combo->addItems({
             "Classroom Rule (0 < |x| < 1 vs. |x| ≥ 1)",
             "Fixed Decimal Places (All Values)",
@@ -55,96 +123,56 @@ public:
         if (PRECISION.mode == "class") mode_combo->setCurrentIndex(0);
         else if (PRECISION.mode == "fixed") mode_combo->setCurrentIndex(1);
         else mode_combo->setCurrentIndex(2);
-        mode_combo->setStyleSheet(QString("background-color: %1; color: %2; border: 1px solid %3; padding: 4px 8px; font-weight: bold; font-size: 11px;")
-                                  .arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
+        mode_combo->setStyleSheet(combo_ss);
 
-        auto makeSpin = [](int val) {
-            auto* sp = new QSpinBox();
-            sp->setRange(0, 8);
-            sp->setValue(val);
-            sp->setStyleSheet(QString(
-                "QSpinBox { background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; padding: 3px 6px; font-family: Monospace; font-weight: bold; font-size: 11px; }"
-            ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT));
-            return sp;
-        };
+        sub1_wrap = makeStepper(PRECISION.dec_sub1, sub1_spin);
+        ge1_wrap  = makeStepper(PRECISION.dec_ge1,  ge1_spin);
 
-        auto* sub1_lbl = new QLabel("Decimals for 0 < |x| < 1:");
-        sub1_lbl->setStyleSheet("color: #94a3b8; font-weight: bold; font-size: 11px; border: none;");
-        sub1_spin = makeSpin(PRECISION.dec_sub1);
-
-        auto* ge1_lbl = new QLabel("Decimals for |x| ≥ 1 (or Fixed):");
-        ge1_lbl->setStyleSheet("color: #94a3b8; font-weight: bold; font-size: 11px; border: none;");
-        ge1_spin = makeSpin(PRECISION.dec_ge1);
-
-        pgrid->addWidget(m_lbl,    0, 0); pgrid->addWidget(mode_combo, 0, 1);
-        pgrid->addWidget(sub1_lbl, 1, 0); pgrid->addWidget(sub1_spin,  1, 1);
-        pgrid->addWidget(ge1_lbl,  2, 0); pgrid->addWidget(ge1_spin,   2, 1);
+        pgrid->addWidget(mkLbl("Rounding Mode:"),                  0, 0); pgrid->addWidget(mode_combo, 0, 1);
+        pgrid->addWidget(mkLbl("Decimals for 0 < |x| < 1:"),       1, 0); pgrid->addWidget(sub1_wrap,  1, 1);
+        pgrid->addWidget(mkLbl("Decimals for |x| ≥ 1 (or Fixed):"),2, 0); pgrid->addWidget(ge1_wrap,   2, 1);
+        pgrid->setColumnStretch(1, 1);
         pl->addLayout(pgrid);
 
-        step_round_chk = new QCheckBox("Enable Intermediate Step-Rounding (Step-Round)");
+        step_round_chk = new QCheckBox("Intermediate Step-Rounding (Step-Round)");
         step_round_chk->setChecked(PRECISION.step_round);
-        step_round_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::ACCENT_PID));
+        step_round_chk->setStyleSheet(chk_ss);
         pl->addWidget(step_round_chk);
 
-        auto* sr_hint = new QLabel("When enabled, intermediate synthesis steps (such as ζ from %OS and ωn before solving Kp/Kd) are rounded at each step to match hand-worked classroom solutions.");
+        auto* sr_hint = new QLabel("Rounds intermediate synthesis values (such as ζ from %OS and ωn before solving Kp/Kd) to match hand-worked solutions.");
         sr_hint->setWordWrap(true);
-        sr_hint->setStyleSheet("color: #64748b; font-size: 10px; border: none;");
+        sr_hint->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
         pl->addWidget(sr_hint);
 
-        omit_zeros_chk = new QCheckBox("Omit Trailing Zeros (e.g. 2.500 → 2.5, 4.00 → 4)");
+        omit_zeros_chk = new QCheckBox("Omit Trailing Zeros (e.g. 2.500 -> 2.5, 4.00 -> 4)");
         omit_zeros_chk->setChecked(PRECISION.omit_trailing_zeros);
-        omit_zeros_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::ACCENT_ZERO));
+        omit_zeros_chk->setStyleSheet(chk_ss);
         pl->addWidget(omit_zeros_chk);
 
         preview_lbl = new QLabel();
-        preview_lbl->setStyleSheet(QString("background-color: %1; color: %2; font-family: Monospace; font-size: 11px; font-weight: bold; padding: 8px; border-radius: 4px; border: 1px solid %3;")
-                                   .arg(Theme::BG_INPUT, Theme::ACCENT_ZERO, Theme::BORDER_INPUT));
+        preview_lbl->setStyleSheet(QString(
+            "background-color: %1; color: %2; font-family: Monospace; font-size: 11px; padding: 8px 10px; border: none; border-left: 3px solid %3;"
+        ).arg(Theme::BG_PANEL_ALT, Theme::TEXT_PRIMARY, Theme::BORDER_FOCUS));
         pl->addWidget(preview_lbl);
         main_l->addWidget(prec_card);
 
-        // 2. Synchronization & System State Reset Card
+        // 2. Appearance Section
         auto* app_card = makeCard();
         auto* al = new QVBoxLayout(app_card);
-        al->setContentsMargins(12, 10, 12, 10);
+        al->setContentsMargins(16, 12, 16, 12);
         al->setSpacing(8);
 
-        auto* at = new QLabel("2. Workspace Synchronization & System Reset");
-        at->setStyleSheet(QString("color: %1; font-size: 12px; font-weight: bold; border: none;").arg(Theme::ACCENT_LOCUS));
-        al->addWidget(at);
-
-        sync_chk = new QCheckBox("⇄ Synchronize Plant G(s) & Filter H(z) Across Tabs 1–6");
-        sync_chk->setChecked(model->sync_enabled);
-        sync_chk->setStyleSheet(QString("color: %1; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_PRIMARY));
-        al->addWidget(sync_chk);
-
-        auto* reset_row = new QHBoxLayout();
-        auto* reset_btn = makeActionBtn("↺ Reset All System Parameters to Textbook Defaults", Theme::ACCENT_POLE);
-        reset_row->addWidget(reset_btn);
-        reset_row->addStretch();
-        al->addLayout(reset_row);
-        main_l->addWidget(app_card);
+        al->addWidget(makeSectionHeader("Appearance"));
 
         auto* theme_row = new QHBoxLayout();
-        auto* theme_lbl = new QLabel("Application Color Theme:");
-        theme_lbl->setStyleSheet(QString("color: %1; font-size: 11px; font-weight: bold; border: none;")
-                                 .arg(Theme::TEXT_SECONDARY));
+        theme_row->setSpacing(10);
+        auto* theme_lbl = mkLbl("Color Theme:");
 
         auto* theme_combo = new QComboBox();
         theme_combo->setCursor(Qt::PointingHandCursor);
         theme_combo->addItems(Theme::themeNames());
         theme_combo->setCurrentIndex(std::clamp(model->theme_index, 0, static_cast<int>(Theme::themeNames().size()) - 1));
-        theme_combo->setStyleSheet(QString(
-            "QComboBox {"
-            "  background-color: %1; color: %2; border: 1px solid %3;"
-            "  border-radius: 4px; padding: 4px 8px; font-weight: bold; font-size: 11px;"
-            "}"
-            "QComboBox:hover { border: 1px solid %4; }"
-            "QComboBox::drop-down { border: none; width: 18px; }"
-            "QComboBox QAbstractItemView {"
-            "  background-color: %1; color: %2; selection-background-color: %4;"
-            "  selection-color: #ffffff; border: 1px solid %3; padding: 4px; outline: 0;"
-            "}"
-        ).arg(Theme::BG_INPUT, Theme::TEXT_PRIMARY, Theme::BORDER_INPUT, Theme::BG_KEY_ACCENT));
+        theme_combo->setStyleSheet(combo_ss);
 
         connect(theme_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
             if (idx >= 0) {
@@ -160,16 +188,23 @@ public:
         });
 
         theme_row->addWidget(theme_lbl);
-        theme_row->addStretch();
-        theme_row->addWidget(theme_combo);
+        theme_row->addWidget(theme_combo, 1);
         al->addLayout(theme_row);
+        main_l->addWidget(app_card);
 
-        // Bottom Close Button
-        auto* bot_row = new QHBoxLayout();
-        bot_row->addStretch();
-        auto* close_btn = makeActionBtn("Done / Close", "#ffffff", Theme::BG_KEY_ACCENT);
+        // 3. Flush Footer Bar
+        auto* footer = new QFrame();
+        footer->setStyleSheet(QString("QFrame { background-color: %1; border: none; border-top: 1px solid %2; }")
+                              .arg(Theme::BG_HEADER, Theme::BORDER_PANEL));
+        auto* bot_row = new QHBoxLayout(footer);
+        bot_row->setContentsMargins(16, 10, 16, 10);
+
+        auto* reset_btn = makeActionBtn("Reset to Defaults", Theme::ACCENT_POLE, Theme::BG_PANEL);
+        auto* close_btn = makeActionBtn("Close", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
+        bot_row->addWidget(reset_btn);
+        bot_row->addStretch(1);
         bot_row->addWidget(close_btn);
-        main_l->addLayout(bot_row);
+        main_l->addWidget(footer);
 
         auto applyChanges = [this]() {
             int idx = mode_combo->currentIndex();
@@ -178,12 +213,11 @@ public:
             PRECISION.dec_ge1  = ge1_spin->value();
             PRECISION.step_round = step_round_chk->isChecked();
             PRECISION.omit_trailing_zeros = omit_zeros_chk->isChecked();
-            model->sync_enabled  = sync_chk->isChecked();
 
-            sub1_spin->setEnabled(idx == 0);
-            ge1_spin->setEnabled(idx != 2);
+            sub1_wrap->setEnabled(idx == 0);
+            ge1_wrap->setEnabled(idx != 2);
 
-            preview_lbl->setText(QString("Active Rule: %1\nSample < 1 : 0.45000  →  %2\nSample ≥ 1 : 24.0000  →  %3")
+            preview_lbl->setText(QString("Active Rule : %1\nSample < 1  : 0.45000  ->  %2\nSample ≥ 1  : 24.0000  ->  %3")
                 .arg(QString::fromStdString(PRECISION.summaryLabel()))
                 .arg(QString::fromStdString(PRECISION.fmt(0.45000)))
                 .arg(QString::fromStdString(PRECISION.fmt(24.0000))));
@@ -195,7 +229,6 @@ public:
         connect(sub1_spin,  QOverload<int>::of(&QSpinBox::valueChanged),         this, [applyChanges](int) { applyChanges(); });
         connect(ge1_spin,   QOverload<int>::of(&QSpinBox::valueChanged),         this, [applyChanges](int) { applyChanges(); });
         connect(step_round_chk, &QCheckBox::toggled, this, [applyChanges](bool) { applyChanges(); });
-        connect(sync_chk,       &QCheckBox::toggled, this, [applyChanges](bool) { applyChanges(); });
         connect(omit_zeros_chk, &QCheckBox::toggled, this, [applyChanges](bool) { applyChanges(); });
 
         connect(reset_btn, &QPushButton::clicked, this, [this]() {
@@ -206,4 +239,3 @@ public:
         applyChanges();
     }
 };
-
