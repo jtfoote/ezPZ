@@ -82,28 +82,25 @@ public:
 
         auto* poly_hdr = new QHBoxLayout();
         auto* title_l = makeSectionHeader("Plant  G(s) = Num(s) / Den(s)");
-        auto* solve_btn = makeActionBtn("Solve", Theme::TEXT_PRIMARY);
+        auto* solve_btn = makeActionBtn("Solve", Theme::TEXT_PRIMARY, Theme::BG_PANEL_ALT);
         solve_btn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
         poly_hdr->addWidget(title_l, 1); poly_hdr->addWidget(solve_btn);
         poly_l->addLayout(poly_hdr);
 
-        auto* pflow = new FlowLayout(nullptr, 0, 8, 4);
-        auto makePolyPair = [&](const QString& lbl_txt, QLineEdit*& ed, const QString& init_val) {
-            auto* w = new QWidget();
-            w->setMinimumWidth(155);
-            auto* hl = new QHBoxLayout(w);
-            hl->setContentsMargins(0, 0, 0, 0);
-            hl->setSpacing(5);
-            auto* l = new QLabel(lbl_txt);
-            l->setStyleSheet(QString("color: %1; font-family: Monospace; font-weight: bold; font-size: 11px; border: none;").arg(Theme::TEXT_SECONDARY));
-            ed = makeDarkEntry(init_val, 80);
-            hl->addWidget(l);
-            hl->addWidget(ed, 1);
-            return w;
-        };
-        pflow->addWidget(makePolyPair("Num(s):", num_edit, QString::fromStdString(formatPolynomialFromRoots(model->zeros, "s"))));
-        pflow->addWidget(makePolyPair("Den(s):", den_edit, QString::fromStdString(formatPolynomialFromRoots(model->poles, "s"))));
-        poly_l->addLayout(pflow);
+        auto* pgrid = new QGridLayout();
+        pgrid->setContentsMargins(0, 0, 0, 0);
+        pgrid->setHorizontalSpacing(6);
+        pgrid->setVerticalSpacing(4);
+        num_edit = makeDarkEntry();
+        den_edit = makeDarkEntry();
+        auto* nl = new QLabel("Num(s):");
+        nl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+        auto* dl = new QLabel("Den(s):");
+        dl->setStyleSheet(QString("color: %1; font-family: Monospace; font-size: 10px; font-weight: bold; border: none;").arg(Theme::TEXT_SECONDARY));
+        pgrid->addWidget(nl, 0, 0); pgrid->addWidget(num_edit, 0, 1);
+        pgrid->addWidget(dl, 1, 0); pgrid->addWidget(den_edit, 1, 1);
+        pgrid->setColumnStretch(1, 1);
+        poly_l->addLayout(pgrid);
 
         poly_status_lbl = new QLabel("");
         poly_status_lbl->setStyleSheet(QString("color: %1; font-size: 10px; border: none;").arg(Theme::TEXT_MUTED));
