@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
-project(ezpz VERSION 1.1.0-beta.1 LANGUAGES CXX)
+project(ezpz VERSION 1.1.0 LANGUAGES CXX)
+set(EZPZ_DISPLAY_VERSION "${PROJECT_VERSION}-beta.1")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,7 +63,7 @@ target_precompile_headers(ezpz PRIVATE
     <Eigen/Dense>
 )
 
-target_compile_definitions(ezpz PRIVATE EZPZ_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(ezpz PRIVATE EZPZ_VERSION="${EZPZ_DISPLAY_VERSION}")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(ezpz PRIVATE -O3 -Wall -Wextra -Wno-unused-lambda-capture)
